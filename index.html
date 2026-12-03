@@ -5310,18 +5310,23 @@ var load = loadCfg, save = saveCfg;
 })();
 
 /* ---------- 2. 统一 fetch 拦截（严厉模式 + max_tokens 兜底 + 响应清洗与原始日志） ---------- */
-function normContent(msg){
+function normContent(msg, wantJson){
   if(!msg) return '';
   var c = msg.content;
   if(Array.isArray(c)){
     c = c.map(function(p){ return (p && (p.text || p.content)) || ''; }).join('');
   }
   c = String(c == null ? '' : c);
-  var r = String(msg.reasoning_content || '');
-  if(!c.trim() && r) c = r;
-  c = c.replace(/```json/gi, '').replace(/```/g, '').trim();
-  if(c.indexOf('{') < 0 && c.indexOf('[') < 0 && r){
+  // 剥离模型可能混入 content 的 <think>...</think> 思考标签
+  c = c.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/```json/gi, '').replace(/```/g, '').trim();
+  var r = String(msg.reasoning_content || '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+
+  // 仅当明确要求 JSON 且 content 里缺失 JSON、而 reasoning_content 里有 JSON 时，才从 r 中捞取 JSON
+  if(wantJson && c.indexOf('{') < 0 && c.indexOf('[') < 0 && r && (r.indexOf('{') >= 0 || r.indexOf('[') >= 0)){
     c = r.replace(/```json/gi, '').replace(/```/g, '').trim();
+  }else if(!c && r){
+    // 极端兜底：content 彻底为空时才用 reasoning_content
+    c = r;
   }
   return c;
 }
@@ -5331,11 +5336,15 @@ if(typeof rawFetch === 'function' && !rawFetch.__imxAI){
   window.fetch = async function(input, init){
     var url = typeof input === 'string' ? input : ((input && input.url) || '');
     var isChat = url.indexOf('/chat/completions') >= 0;
+    var wantJson = false;
 
     if(isChat && init && typeof init.body === 'string'){
       try{
         var b = JSON.parse(init.body);
-        if(localStorage.getItem(STRICTKEY) !== 'off' && b && b.messages && b.messages.length){
+        var allPrompt = (b && b.messages ? b.messages.map(function(m){ return String((m && m.content)||''); }).join('\n') : '');
+        wantJson = /json/i.test(allPrompt);
+        var isTeach = /金牌名师|顶级名师/.test(allPrompt);
+        if(!isTeach && localStorage.getItem(STRICTKEY) !== 'off' && b && b.messages && b.messages.length){
           var hasSys = false;
           b.messages = b.messages.map(function(m){
             if(m && m.role === 'system'){
@@ -5359,8 +5368,9 @@ if(typeof rawFetch === 'function' && !rawFetch.__imxAI){
       var j = await clone.json();
       var msg = j && j.choices && j.choices[0] && j.choices[0].message;
       if(msg){
-        var c = normContent(msg);
+        var c = normContent(msg, wantJson);
         msg.content = c;
+        if(msg.reasoning_content) delete msg.reasoning_content;
         j._imx_content = c;
         try{
           localStorage.setItem('imx434_ai_last', JSON.stringify({
