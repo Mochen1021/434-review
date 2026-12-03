@@ -6189,10 +6189,11 @@ function inject(){
         input.value = '';
         list.classList.remove('on');
         clearHighlight();
-        try{ X.close(); }catch(e){}
-        setTimeout(function(){
-          try{ if(typeof startCard === 'function') startCard(it.id); }catch(e){}
-        }, 60);
+        if(X.openCardDetailModal){ X.openCardDetailModal(it.id); }
+        else{
+          try{ X.close(); }catch(e){}
+          setTimeout(function(){ try{ if(typeof startCard === 'function') startCard(it.id); }catch(e){} }, 60);
+        }
       };
     }
   }
@@ -6251,7 +6252,8 @@ document.head.appendChild(st);
 function makeMap2(root){
   if(!root) return;
   root.innerHTML = '<div class="mm-wrap">'
-    + '<div class="mm-bar"><button data-z="in">＋</button><button data-z="out">－</button><button data-z="reset">复位</button></div>'
+    + '<div class="mm-bar"><button data-z="in">＋</button><button data-z="out">－</button><button data-z="reset">复位</button><button data-z="story" style="color:#c2410c;border-color:#fed7aa;background:#fff7ed">📖 听懂演变</button></div>'
+    + '<div class="mm-storypill" style="display:none;position:absolute;left:12px;bottom:34px;z-index:5;background:#1e293b;color:#fff;padding:7px 12px;border-radius:10px;font-size:12px;cursor:pointer;box-shadow:0 8px 24px rgba(15,23,42,.28)"></div>'
     + '<div class="mm-mods"></div>'
     + '<div class="mm-title">434 知识框架</div>'
     + '<div class="mm-tip">滚轮 / 双指缩放 · 拖动平移 · 点节点展开或进卡</div>'
@@ -6428,15 +6430,44 @@ function makeMap2(root){
 
   /* ---------- 交互 ---------- */
   var moved = false;
+  var lastChKey = null;
+  var storyPill = root.querySelector('.mm-storypill');
+  if(storyPill){
+    storyPill.onclick = function(e){
+      e.stopPropagation();
+      if(X.openChapterStory) X.openChapterStory(lastChKey || (mode === 'all' ? '0|第1章 国际贸易理论' : null));
+    };
+  }
+  function showChBanner(ck, chName){
+    lastChKey = ck;
+    if(!storyPill) return;
+    var st = X.STORIES && X.STORIES[ck];
+    var tip = st ? st.why.slice(0, 38) + '…' : '点我看本章为什么放一起 & 演变脉络';
+    storyPill.innerHTML = '📖 <b>听懂《' + X.esc(chName) + '》演变故事</b> · <span style="opacity:.85">' + X.esc(tip) + '</span> →';
+    storyPill.style.display = 'block';
+  }
   function onNode(n){
     if(mode === 'all') return;
-    if(n.type === 'mod'){ setMode('all'); return; }
+    if(n.type === 'mod'){ setMode('all'); if(storyPill) storyPill.style.display='none'; return; }
     if(n.type === 'ch'){
-      if(depth < 2){ depth = 2; draw(); }
-      center(n);
+      var ck = mode + '|' + n.label;
+      if(depth < 2){
+        depth = 2; draw();
+        center(n);
+        showChBanner(ck, n.label);
+      }else if(lastChKey === ck){
+        if(X.openChapterStory) X.openChapterStory(ck);
+      }else{
+        center(n);
+        showChBanner(ck, n.label);
+      }
       return;
     }
-    try{ if(typeof startCard === 'function') startCard(n.id); }catch(e){}
+    if(X.openCardDetailModal){
+      X.openCardDetailModal(n.id);
+    }else{
+      try{ if(typeof startCard === 'function') startCard(n.id); }catch(e){}
+    }
   }
   function center(n){
     k = Math.max(k, 0.95);
@@ -6492,7 +6523,7 @@ function makeMap2(root){
     setK(k * Math.exp(-e.deltaY * 0.0012), e.clientX - r.left, e.clientY - r.top);
   }, {passive:false});
 
-  var pointers = {}, dragging = false, lastX = 0, lastY = 0, pinch = 0;
+  var pointers = {}, dragging = false, startX = 0, startY = 0, lastX = 0, lastY = 0, pinch = 0;
   function dist(){
     var ids = Object.keys(pointers);
     if(ids.length < 2) return 0;
@@ -6500,19 +6531,18 @@ function makeMap2(root){
     return Math.sqrt(Math.pow(a.x-b.x,2)+Math.pow(a.y-b.y,2));
   }
   svg.addEventListener('pointerdown', function(e){
-    try{ svg.setPointerCapture(e.pointerId); }catch(err){}
     pointers[e.pointerId] = {x:e.clientX,y:e.clientY};
     var ids = Object.keys(pointers);
-    if(ids.length === 1){ dragging = true; moved = false; lastX = e.clientX; lastY = e.clientY; svg.classList.add('dragging'); }
+    if(ids.length === 1){ dragging = true; moved = false; startX = lastX = e.clientX; startY = lastY = e.clientY; svg.classList.add('dragging'); }
     else if(ids.length === 2){ pinch = dist(); }
   });
-  svg.addEventListener('pointermove', function(e){
+  window.addEventListener('pointermove', function(e){
     if(!pointers[e.pointerId]) return;
     pointers[e.pointerId] = {x:e.clientX,y:e.clientY};
     var ids = Object.keys(pointers);
     if(ids.length === 1 && dragging){
+      if(Math.abs(e.clientX - startX) + Math.abs(e.clientY - startY) > 7) moved = true;
       var dx = e.clientX-lastX, dy = e.clientY-lastY;
-      if(Math.abs(dx)+Math.abs(dy) > 2) moved = true;
       tx += dx; ty += dy; lastX = e.clientX; lastY = e.clientY; apply();
     }else if(ids.length === 2){
       var d = dist();
@@ -6525,11 +6555,12 @@ function makeMap2(root){
     }
   });
   function up(e){
+    if(!pointers[e.pointerId]) return;
     delete pointers[e.pointerId];
     if(!Object.keys(pointers).length){ dragging = false; pinch = 0; svg.classList.remove('dragging'); }
   }
-  svg.addEventListener('pointerup', up);
-  svg.addEventListener('pointercancel', up);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
 
   root.querySelector('.mm-bar').addEventListener('click', function(e){
     var b = e.target.closest ? e.target.closest('[data-z]') : null;
@@ -6537,10 +6568,21 @@ function makeMap2(root){
     var z = b.getAttribute('data-z');
     if(z === 'in') setK(k*1.25);
     else if(z === 'out') setK(k/1.25);
+    else if(z === 'story'){
+      if(X.openChapterStory){
+        var defKey = lastChKey;
+        if(!defKey && mode !== 'all' && X.buildOutlineTree){
+          var chs = X.buildOutlineTree().filter(function(c){ return c.m === mode; });
+          if(chs[0]) defKey = chs[0].key;
+        }
+        X.openChapterStory(defKey || '0|第1章 国际贸易理论');
+      }
+    }
     else{
       tx = 30; ty = 20;
       k = mode === 'all' ? 1 : 0.85;
       depth = mode === 'all' ? 0 : 1;
+      if(storyPill) storyPill.style.display = 'none';
       draw();
     }
   });
@@ -7442,7 +7484,8 @@ function enhanceCard(){
     wrap.id = 'sysLinkBox'; wrap.className = 'sys-linkbox';
 
     var h = '<div class="sys-lh"><span>🧭 归属：' + X.esc((MOD_NAMES[k.m]||'') + ' · ' + (k.ch||'')) + '</span>'
-      + '<button type="button" class="sys-mini" data-act="outline">默写本章大纲</button></div>';
+      + '<div style="display:flex;gap:6px"><button type="button" class="sys-mini" style="background:#fff7ed;border-color:#fed7aa;color:#c2410c" data-act="story">📖 听懂本章演变</button>'
+      + '<button type="button" class="sys-mini" data-act="outline">默写本章大纲</button></div></div>';
 
     if(g && g.twin){
       var tw = cardById(g.twin.id);
@@ -7484,6 +7527,7 @@ function enhanceCard(){
       if(!act) return;
       var a = act.getAttribute('data-act');
       if(a === 'hot') X.openCurrentAffairs(k);
+      else if(a === 'story') X.openChapterStory && X.openChapterStory(chKeyOf(k));
       else if(a === 'outline') X.openSys('outline', chKeyOf(k));
       else if(a === 'domino') X.openSys('domino');
     };
@@ -8303,6 +8347,720 @@ setTimeout(addSysEntry, 900);
 setTimeout(checkDailyGate, 1400);
 
 console.log('[434] 整书贯通与强制记忆引擎已加载：4级大纲 + 错题连坐 + 多米诺推演 + AI实时时政');
+})();
+
+</script>
+
+<!-- ================= 全书22章演进故事 + 导图高清详情弹窗 ================= -->
+<script>
+(function(){
+'use strict';
+var X = window.IMX434;
+if(!X || !X.C) return;
+if(X._storyV1) return; X._storyV1 = 1;
+
+var MOD_NAMES = ['国际贸易', '国际投资', '国际金融', '商务运营'];
+
+/* ==================================================================
+   1. 全书 22 章「为何同章 + 漏洞演进全链条」故事库
+      每步讲透：痛点/旧漏洞 -> 诞生了什么理论/机制 -> 挂钩哪些考点（可点击看详情）
+   ================================================================== */
+var STORIES = {
+  '0|第1章 国际贸易理论': {
+    why: '这一章所有看似零碎的理论，其实都在接力回答同一个终极问题：“国家之间为什么要做买卖？谁该卖什么？”——每一个新理论，都是为了填补上一个理论解释不了的现实漏洞而诞生的！',
+    steps: [
+      {stage:'起点：重商主义 → 绝对优势（亚当·斯密）',
+       gap:'重商主义把贸易看成“零和博弈”（只许出不许进屯金银）。亚当·斯密反驳：各自生产效率绝对更高的产品再交换，双方都能变富！',
+       hole:'留下漏洞：如果一个穷国生产什么都比富国慢，按绝对优势就没法贸易了——可现实中穷国照样出口！',
+       ids:['ta01','t01']},
+      {stage:'第1次打补丁：比较优势（李嘉图）＋ 相互需求',
+       gap:'李嘉图提出“两优取重、两劣取轻”：不用比绝对快慢，比【机会成本】！只要劣势程度不同就能双赢。穆勒用相互需求与提供曲线补上了“成交价格（贸易条件）定在哪”。',
+       hole:'留下漏洞：比较优势只说“两国劳动生产率不同”，却没解释【为什么不同】，还硬假设只有劳动一种要素！',
+       ids:['t02','pa06','pa07','ta10']},
+      {stage:'第2次打补丁：要素禀赋论（H-O）及三大推论',
+       gap:'赫克歇尔和俄林把生产要素扩充到资本、劳动、土地：谁家哪种要素富裕、便宜，就出口哪种要素密集的产品！由此衍生出要素价格均等化、S-S（收入分配）、罗伯津斯基（要素增长）等推论。',
+       hole:'重大翻车（里昂惕夫之谜）：1953年检验美国数据，资本最富裕的美国居然出口劳动密集品！更尴尬的是，战后德法美日等要素差不多的发达国家之间贸易暴涨（产业内贸易），H-O完全解释不通！',
+       ids:['t03','t04','ta05','ta06','ta07','ta08','ta09']},
+      {stage:'第3次打补丁：现代新贸易理论（打破完全竞争）',
+       gap:'为了解释“发达国家互卖汽车/手机”，经济学家放弃规模报酬不变与技术静止：靠【规模经济】压低成本、靠【产品差异化】满足【相似需求】、靠【技术差距与产品生命周期】动态转移、靠波特【钻石模型】打造集群，甚至政府用【战略性贸易政策】帮寡头抢全球利润。',
+       hole:'留下漏洞：同一个行业里，有的企业大举出口、有的企业干脆海外建厂、有的只守国内，同一国同一行业为什么分化？',
+       ids:['t06','ta02','t05','ta04','ta03','t07']},
+      {stage:'第4次打补丁：新新贸易理论（梅里茨）',
+       gap:'视角从“国家/行业”下沉到【单个企业异质性】：因为出口和海外建厂都有高额固定门槛，只有生产率最高的企业出海做FDI，中等的做出口，低的只留国内。',
+       hole:'另一条对立暗线：上面都在论证“自由贸易好”，那后发国家一开放就被冲垮怎么办？',
+       ids:['pa08','pa09']},
+      {stage:'对立暗线：贸易保护理论的演变',
+       gap:'从早期李斯特【幼稚产业保护】（小孩学步先扶一把，长大放手）→ 大萧条期凯恩斯【对外贸易乘数与超保护】（顺差拉动国内就业，保护大垄断企业）→ 发展经济学【中心-外围论】与保护就业/公平竞争。',
+       hole:'串联记忆：整章就是“自由贸易不断打补丁（绝对→比较→HO→新贸易→新新贸易）＋ 保护贸易唱反调”两条线！',
+       ids:['ta12','ta11','ta13','ta14','ta15','ta16']}
+    ]
+  },
+  '0|第2章 贸易政策与壁垒': {
+    why: '第1章讲“理论上该不该保护”，第2章立刻进入实战：“政府手里到底有哪些具体工具来卡进口、促出口？”——整章是贸易壁垒从“明刀明枪”演变为“隐蔽花样”的历史。',
+    steps: [
+      {stage:'第一代武器：明码标价的关税制度',
+       gap:'最直接的手段就是进门收“过路费”：怎么定税率（海关税则/完税价格/从量从价）？保护效果多大（名义保护率 vs 算上零件的有效保护率）？对小国和大国分别产生什么福利净损失或最优关税？',
+       hole:'演变动力：二战后GATT/WTO一轮轮谈判把各国关税压到很低，明着加关税越来越难了！',
+       ids:['ta32','t16','ta33','ta34','t08','pa01','pa02','pa03','pc09']},
+      {stage:'第二代武器：隐蔽灵活的非关税与新壁垒',
+       gap:'关税不好加，各国改玩“不收钱但卡死你”：先是硬性限量（进口配额、关税配额、自动出口配额、许可证、外汇管制），后来升级成打着安全与环保旗号的【技术性壁垒、绿色壁垒、碳关税、原产地规则】。',
+       hole:'新痛点：遇到对手低价抛售或疯狂补贴，光靠常规壁垒来不及挡怎么办？',
+       ids:['t09','t10','pa04','pa05','ta35','ta36','ta37','ta38','ta39','t11','ta40','pc10']},
+      {stage:'第三代武器：WTO 允许的“合法大棒”——贸易救济与知识产权摩擦',
+       gap:'面对倾销/补贴（不公平贸易）动用【反倾销税、反补贴税】；面对正常进口激增冲击国内产业动用【保障措施】；高科技竞争升级后又演变成【TRIPS知识产权保护与美国337调查】等国际贸易摩擦。',
+       hole:'政策另一面：除了“限入”，政府还要“奖出”！',
+       ids:['t12','t15','ta41','ta42','ta44','pa10','pa11','pa12','pa13']},
+      {stage:'硬币背面：出口鼓励、经济特区与出口管制',
+       gap:'鼓励出口用【出口信贷、出口担保、出口退税】，划片给优惠用【自由贸易区、经济特区、出口加工区、保税区】；但对事关国家安全的战略物资与高技术则反手实施【出口管制】。',
+       hole:'串联记忆：关税(明) → 非关税/绿色(暗) → 救济/知产(打官司) → 奖出与特区(推自家货)。',
+       ids:['t13','ta46','ta45','ta43','t14','ta47','ta48','ta49','ta50']}
+    ]
+  },
+  '0|第3章 货物与服务贸易': {
+    why: '前两章默认买卖的都是“装在集装箱里的衣服钢铁”，第3章回答：“随着科技与分工升级，人类跨国买卖的东西本身发生了什么形态演变？”',
+    steps: [
+      {stage:'形态1：传统货物贸易延伸 → 加工贸易',
+       gap:'最初是整件商品买卖，全球分工细化后演变为“两头在外”的【加工贸易】（来料加工/进料加工），把制造环节拆到低成本国家。',
+       hole:'升级演变：当发达国家迈入服务经济，无形服务开始大规模跨国流动！',
+       ids:['ta25']},
+      {stage:'形态2：无形化 → 国际服务贸易与服务外包',
+       gap:'服务看不见摸不着，怎么算跨国交易？按供给者与消费者是否移动拆成【四种方式】（跨境交付/境外消费/商业存在/自然人流动）；企业进一步把客服、IT、研发拆给海外做，形成【服务外包】。',
+       hole:'升级演变：卖的不仅是劳务，还有核心技术专利与大型工程！',
+       ids:['ta26','ta27','t17','t18']},
+      {stage:'形态3：知识与项目化 → 技术贸易、许可与工程劳务',
+       gap:'直接买卖专利/专有技术形成【技术贸易与许可证贸易】；帮东道国从零建厂建电站交钥匙，形成【国际工程承包、交钥匙工程、国际劳务合作】。',
+       hole:'最新跃迁：互联网、大数据与AI彻底打破时空边界！',
+       ids:['ta28','ta29','ta30','pc06','pc07']},
+      {stage:'形态4：数字化新业态 → 数字贸易与跨境电商',
+       gap:'货物碎片化线上直达消费者变成【跨境电商（海外仓/保税直邮）】，数据、云计算与数字交付演变为【数字贸易】——这也是当前434最新热点。',
+       hole:'串联记忆：实物加工 → 无形服务/外包 → 技术/工程 → 跨境电商/数字贸易，标的物越来越轻、附加值越来越高。',
+       ids:['ta31','pc08']}
+    ]
+  },
+  '0|第4章 区域一体化与 WTO': {
+    why: '全球一百多个国家做贸易，光靠各自立规矩会打贸易战。这一章讲世界贸易规则的“双轨演进”：一条是拉小圈子（区域一体化），一条是建世界大群（WTO多边体制）。',
+    steps: [
+      {stage:'小圈子理论：从浅到深的 6 级一体化 ＋ 福利评判',
+       gap:'邻居之间合作逐步加深：【优惠贸易安排 → 自由贸易区 → 关税同盟 → 共同市场 → 经济同盟 → 完全经济一体化】。结盟到底是好事还是坏事？用【关税同盟理论】算净账：买伙伴便宜货替代高成本自产叫【贸易创造】（好），放弃全球最便宜改买伙伴贵货叫【贸易转移】（坏），再叠加大市场规模效应。',
+       hole:'从理论落到现实：世界和中国都在拉哪些大群？',
+       ids:['t19','pc03','ta54','ta55','ta51','t20','ta52','ta53']},
+      {stage:'小圈子实践：欧盟 / CPTPP / RCEP 与中国制度型开放',
+       gap:'最高级样板是【欧洲联盟】；亚太形成高标准的【CPTPP】和务实包容的【RCEP】；中国一方面推【一带一路】和【贸易/投资便利化】，另一方面对内设【自由贸易试验区】做制度型开放压力测试。',
+       hole:'另一条主轨：光拉小群会造成集团割裂，全球需要一个统一大裁判！',
+       ids:['pc04','pc05','ta56','ta57','ta58','pd05','ta59','ta60','t24']},
+      {stage:'世界大群：WTO 基本原则与规则困境',
+       gap:'WTO 靠【最惠国待遇（对外一视同仁）＋ 国民待遇（进门后同等待遇）】等基本原则维持多边公平，把规则从货物扩展到【GATS服务贸易】；但随着大国博弈，【多哈回合】停滞、单边【贸易制裁】抬头，多边体制面临改革。',
+       hole:'串联记忆：先懂“拉小群怎么分级算利弊”→看“欧美亚太与中国怎么组群”→再懂“WTO大群的底线原则”。',
+       ids:['t21','t22','ta61','t23','ta62','ta63']}
+    ]
+  },
+  '0|第5章 国际分工与世界市场': {
+    why: '这一章是整个国际贸易模块的基础“词典与度量衡”：先懂国际分工怎么形成，再懂全球商品在哪儿按什么定价，最后懂统计报表上那些贸易指标怎么算。',
+    steps: [
+      {stage:'底层基础：国际分工的演进',
+       gap:'没有分工就没有交换：从传统“垂直分工”（发达国家卖工业品、穷国卖原料）演进为【当代国际分工新特点】（产业内分工、价值链环节分工、服务与数字分工）。',
+       hole:'有了分工，商品去哪交易、价格怎么定？',
+       ids:['ta17','ta18']},
+      {stage:'交易舞台：世界市场与国际价值定价',
+       gap:'各国市场连成【世界市场】，商品不再按国内个别劳动时间定价，而是按国际社会必要劳动时间形成【国际价值】，并随供求、垄断与汇率波动表现为【世界市场价格】。',
+       hole:'交易发生了，国家统计局怎么记账？',
+       ids:['ta19','pb01','pb02']},
+      {stage:'统计口径：分类与核心指标',
+       gap:'按国境还是关境分【总贸易 vs 专门贸易】；按流向分【转口/过境、水平/垂直、易货贸易】；按钱算叫【贸易值】，剔除物价算实物量叫【贸易量】；进出口之差叫【贸易差额】，占GDP比重叫【对外贸易依存度】。',
+       hole:'串联记忆：分工（干活）→ 世界市场定价（买卖）→ 统计指标（记账）。',
+       ids:['ta20','ta21','ta22','ta23','ta24','pc01','pc02']}
+    ]
+  },
+  '1|第1章 FDI 与跨国公司理论': {
+    why: '国贸讲“货出国”，国际投资第1章讲“厂出国（FDI）”。这一章和国贸第1章一样，是典型的【旧理论翻车 → 新理论打补丁】的连续剧！',
+    steps: [
+      {stage:'前传翻车：传统资本流动理论解释不了“亲自建厂”',
+       gap:'传统【麦克杜格尔模型/资产选择理论】以为资本只图高利率或分散风险（适合解释买股票债券的【国际间接投资】）。',
+       hole:'漏洞：现实中跨国公司不仅出钱，还带着技术、管理去东道国控股建厂，而且资本经常在利率差不多的发达国家之间双向对流！',
+       ids:['ia01','ia02','ia03']},
+      {stage:'第1块拼图：海默【垄断优势论】（解决“凭什么敢出海？”）',
+       gap:'外国企业人生地不熟（外来者劣势），凭什么打得过本地企业？因为跨国公司手里握有专利、品牌、规模等【垄断优势】，且市场是不完全的！',
+       hole:'漏洞：有专利直接授权卖给当地人（许可）或直接出口就行了，干嘛费劲自己去建厂？',
+       ids:['i01']},
+      {stage:'第2块拼图：【内部化理论】（解决“为什么不卖专利要自己干？”）',
+       gap:'巴克利和卡森指出：知识/中间产品在外部市场交易成本太高、容易被偷学泄密，干脆把交易拉回公司内部（设海外子公司），用内部行政调拨替代外部市场！',
+       hole:'漏洞：只说了内部化，但没解释为什么非要选越南/德国而不是留在国内？',
+       ids:['i05','ia25']},
+      {stage:'集大成者：邓宁【国际生产折衷理论 OLI】',
+       gap:'邓宁把前人三把钥匙拼在一起：所有权优势(O，凭啥能干) ＋ 内部化优势(I，为何自己干) ＋ 区位优势(L，为何去那儿干)。只有 O+I+L 三者齐备才做 FDI；只有 O 选许可，只有 O+I 选出口！',
+       hole:'新漏洞：欧美巨头靠垄断优势出海，可日本中小企业、后来中国和发展中国家企业既没顶尖垄断优势，为啥也能大规模对外投资？',
+       ids:['i02']},
+      {stage:'亚洲与发展中国家补丁：小岛清 → 投资周期 → 中国OFDI',
+       gap:'【小岛清边际产业扩张论】说日本把国内丧失比较优势的边际产业移出去（顺贸易、互补）；邓宁补【投资发展周期论】说明人均GDP越高越从引资转向对外投资；发展中国家靠【小规模技术、技术地方化、诱发要素组合、雁行模式】逆袭出海，演化出【中国OFDI理论解释】。',
+       hole:'串联记忆：间接投资翻车 → O(垄断优势) → I(内部化) → O+I+L(折衷) → 解释日企与穷国出海(小岛清/投资周期/诱发组合)。',
+       ids:['i03','i04','ia11','ia12','ia13','ia14','pa20']}
+    ]
+  },
+  '1|第2章 FDI 类型与决策': {
+    why: '第1章搞懂了“为什么要出海建厂”，第2章就是企业老板真正拍板的【出海四步决策流】：什么目的 → 去哪儿/何时去 → 自己盖还是买现成 → 持股多少？',
+    steps: [
+      {stage:'第一步定动机：水平型 FDI vs 垂直型 FDI',
+       gap:'先明确【国际直接投资/外商直接投资】的性质，再分清两大动机：为了绕开关税壁垒、贴近客户在海外复制同样工厂叫【水平型FDI】；为了省成本把研发放发达国、组装放低成本国拆开布局叫【垂直型FDI】。',
+       hole:'动机定了，接下来选址与卡时机！',
+       ids:['i07','ia19','i06']},
+      {stage:'第二步定空间与时间：选址决策 ＋ 时机决策',
+       gap:'【选址决策】综合比市场规模、要素成本、基础设施与制度环境；【时机决策】权衡“先动优势”（抢标准、占渠道）与“后动优势”（搭便车、避开先驱踩坑成本）。',
+       hole:'地点时间定好，怎么进场最划算？',
+       ids:['pa14','pa15','pa16']},
+      {stage:'第三步定建设方式：绿地投资 vs 跨国并购',
+       gap:'从空地盖新厂叫【绿地投资】（慢但按自己标准建、文化冲突小）；直接买当地现成公司叫【跨国并购】（快、立刻拿品牌渠道，但贵且易遭政治审查和整合失败）。',
+       hole:'建厂还是并购定了，股权结构怎么搭？',
+       ids:['i08','i09','pa17']},
+      {stage:'第四步定控制权：独资 vs 合资 vs 非股权合作',
+       gap:'想要100%控制防核心技术外泄选【独资企业】；想借当地关系渠道分担风险选【合资企业】；政策受限或大基建项目则选非股权的【合作企业、特许经营、BOT】。',
+       hole:'串联记忆：动机(水平/垂直) → 时空(选址/时机) → 路径(绿地/并购) → 控制权(独资/合资/非股权)。',
+       ids:['i10','i11','ia20','pa18','ia21','ia22']}
+    ]
+  },
+  '1|第3章 跨国公司': {
+    why: '企业真的在多国设厂后，就进化成了“跨国公司”。第3章聚焦一个问题：“这么庞大的跨国帝国，内部怎么界定身份、制定战略、调配货款和防风险？”',
+    steps: [
+      {stage:'身份与法律骨架：特征、度量与母子公司',
+       gap:'先认清【跨国公司特点】及中国特色【中国式跨国公司】；多“跨国”怎么量？用【跨国经营指数TNI】和【网络分布指数】；法律架构上分清【母公司法律特征】和具有独立法人资格的【子公司】（以及跨国放贷的【跨国银行】）。',
+       hole:'架构搭好了，全球各子公司听谁指挥、怎么打仗？',
+       ids:['i13','i12','ia17','i14','pd09','pa19','ia18']},
+      {stage:'全局打法：全球战略、多国战略与战略联盟',
+       gap:'追求全球统一压成本选【全球战略】，追求各地本土化选【多国战略】；单打独斗研发太烧钱或进不去市场，就和对手组【跨国战略联盟】共担风险、共享标准。',
+       hole:'日常运营里，母子公司之间怎么内部买卖和省税？',
+       ids:['ia09','ia10','ia08']},
+      {stage:'内部暗流与护盾：公司内贸易、转移定价与投资保险',
+       gap:'跨国公司内部调拨形成庞大的【公司内贸易】，通过人为定高/低内部结算价即【转移价格】把利润挪向低税区；面对海外没收、战争等政治风险，则靠母国政府或MIGA提供的【对外投资保险制度】兜底。',
+       hole:'串联记忆：长啥样(特征/指数/母子公司) → 怎么战(战略/联盟) → 内部账与保险(公司内贸易/转移定价/投资保险)。',
+       ids:['pb03','pb04','i16','i15']}
+    ]
+  },
+  '1|第4章 母国与东道国效应': {
+    why: '跨国公司一出国，牵动母国（老家）和东道国（去的地方）两拨人的利益。第4章就是一场“双向利弊评估 ＋ 企业与政府讨价还价”的博弈论。',
+    steps: [
+      {stage:'对老家（母国）是福是祸？',
+       gap:'把低端产能移出去腾笼换鸟能带来【母国产业结构升级效应】；但如果核心制造与研发也跟着搬空、就业流失，就会引发【产业空心化】。',
+       hole:'那对接收外资的东道国呢？',
+       ids:['i17','ia15']},
+      {stage:'对东道国是“活水”还是“狼来了”？',
+       gap:'【东道国效应】同样是双刃剑：正面带来资本、就业、技术外溢与税收；负面可能挤垮本土企业、形成市场垄断、甚至威胁经济主权。',
+       hole:'既然有利有弊，政府绝不会袖手旁观！',
+       ids:['ia16']},
+      {stage:'博弈升级：政府政策干预与议价能力演变',
+       gap:'【政府行为】通过税收优惠吸引好外资，同时用股权限制、安全审查防坏影响；有趣的是【议价能力会反转】：投资前东道国求着跨国公司来（企业占优），厂一旦盖死走不了了，东道国政府筹码大增（“过时讨价还价”）。',
+       hole:'串联记忆：母国利弊 → 东道国利弊 → 政府出手与双方议价博弈。',
+       ids:['pb05','pb06']}
+    ]
+  },
+  '1|第5章 投资环境与风险管理': {
+    why: '前面知道海外赚钱但有政治/经济雷区，第5章专门讲“投钱之前怎么给东道国做体检打分”，从概念到四大评估工具一脉相承。',
+    steps: [
+      {stage:'体检对象：投资环境与国家风险',
+       gap:'先看清【国际投资环境】（政治、经济、法律、基建、文化硬软条件总和）和最致命的【国家风险】（主权违约、征收没收、汇兑限制、动荡）。',
+       hole:'怎么把一堆复杂条件量化比较，决定选A国还是B国？',
+       ids:['ia23','ia24']},
+      {stage:'体检工具箱：四大经典评估方法演变',
+       gap:'从最直观定性的【冷热对比分析法】（7因素分冷国/热国）→ 打分加权的【投资环境等级评分法】（罗氏8因素）→ 区分正常企业风险与环境动态的【道氏评估法】→ 兼顾定量经济指标与专家定性打分的【富兰德指数(BERI)】。',
+       hole:'串联记忆：先识风险（环境+国家风险），再按“定性→打分→动态→综合指数”记住四种评估工具。',
+       ids:['ia04','ia05','ia06','ia07']}
+    ]
+  },
+  '2|第1章 国际收支': {
+    why: '进入国际金融！国家跟外国做贸易和投资都要收钱付钱，第1章围绕“国家总账本”展开：怎么记账 → 账不平了怎么办 → 三大调节理论依次登场！',
+    steps: [
+      {stage:'第一步：学会看国家的对外账本',
+       gap:'【国际收支】是一国对外全部经济交易的系统记录，按复式记账编成【国际收支平衡表】：卖货卖服务记【经常账户】，跨国投资借贷记【资本与金融账户】。',
+       hole:'现实中账本很少天然平衡，顺差太大或逆差太大就叫【国际收支失衡】！',
+       ids:['f01','fa01','fa02','fa03','fa04']},
+      {stage:'第二步：不靠政府，市场能自己修好吗？',
+       gap:'先看【自动调节机制】（逆差→外流→国内钱少物价跌→出口变便宜→自动回暖），但现实中价格有粘性、自动调节太慢且引发国内衰退，所以必须研究政策怎么调！',
+       hole:'核心问题：如果政府让本币贬值，真能治好贸易逆差吗？三大理论轮番上阵！',
+       ids:['fa05']},
+      {stage:'第三步：三大国际收支调节理论递进演变',
+       gap:'①【弹性分析法】（局部均衡）：提出【马歇尔-勒纳条件】(|Ex|+|Em|>1贬值才有效)和短期先恶化后改善的【J曲线效应】；\n②漏洞：只看商品价格没看国民收入！于是【吸收分析法】从宏观等式(X-M=Y-A)指出贬值还得配合紧缩国内吸收；\n③漏洞：忽视了货币供求！于是【货币分析法】断言国际收支失衡本质是国内货币超发，治本要控货币供给。最终落地为【支出增减＋支出转换调节政策】。',
+       hole:'串联记忆：记账(平衡表) → 出病(失衡) → 自愈慢(自动调节) → 治病三大流派(价格弹性→宏观吸收→货币供给)＋政策。',
+       ids:['fa06','f02','fa07','fa08','fa09']}
+    ]
+  },
+  '2|第2章 国际储备': {
+    why: '第1章讲国际收支出现逆差会缺外汇，第2章紧接着回答：“国家平时口袋里得备多少应急外汇（国际储备），备什么，不够了怎么办？”',
+    steps: [
+      {stage:'应急钱包里装着什么？',
+       gap:'区分【国际储备】（央行手里随时能动用的自有资产：黄金、外汇、IMF储备头寸、SDR）和更宽泛的【国际清偿能力】（自有储备＋向外借钱的能力）。',
+       hole:'新痛点：全球贸易越做越大，黄金挖不动、靠美元又闹危机，国际储备不够用怎么办？',
+       ids:['f03','fa10']},
+      {stage:'人造“纸黄金”＋ 储备规模权衡',
+       gap:'IMF 创设了【特别提款权 SDR】补充流动性；一国到底该存多少储备？【国际储备需求的影响因素】告诉我们：要综合权衡进口规模、汇率制度（固定汇率更耗储备）、外债规模与持有储备的机会成本。',
+       hole:'串联记忆：钱包构成(储备 vs 清偿力) → 扩容工具(SDR) → 存多少最合适(需求因素)。',
+       ids:['fa11','fa12']}
+    ]
+  },
+  '2|第3章 汇率制度': {
+    why: '不同国家的钱怎么换算？第3章讲的是过去一百多年人类“寻找靠谱国际货币锚”的血泪演进史——每崩溃一次，就逼出一套新体系！',
+    steps: [
+      {stage:'阶段1：古典金本位制（黄金当锚）',
+       gap:'各国货币直接定死含金量，黄金自由输出入，汇率波动被锁死在黄金输送点内，极其稳定。',
+       hole:'崩溃漏洞：黄金产量追不上经济增长，一战爆发各国疯狂印钞，金本位彻底瓦解！',
+       ids:['fa13']},
+      {stage:'阶段2：布雷顿森林体系（美元替黄金当锚）',
+       gap:'1944年确立“双挂钩”：美元挂黄金（35美元=1盎司）、各国货币挂美元，维持可调整的固定汇率。',
+       hole:'致命内伤（特里芬难题）：世界要美元流动，美国就得长期逆差印美元；印多了大家不信美元能换回黄金，挤兑黄金导致1971-1973年体系崩盘！',
+       ids:['f04','f05']},
+      {stage:'阶段3：牙买加体系与汇率制度自由选择',
+       gap:'1976年【牙买加体系】承认黄金非货币化、浮动汇率合法化、储备多元化。从此各国自己做选择题：【固定 vs 浮动汇率制】各有优劣，根据经济规模、开放度、通胀与金融发育（【汇率制度选择因素】）决策，并决定推进【货币自由兑换】的节奏。',
+       hole:'串联记忆：金本位(缺金崩) → 布雷顿森林(特里芬崩) → 牙买加(各选固定/浮动)。',
+       ids:['fa14','f06','fa15','fa32']}
+    ]
+  },
+  '2|第4章 外汇与汇率': {
+    why: '进入浮动汇率时代后，汇率天天涨跌。第4章围绕“汇率到底怎么看、为什么涨跌”，把概念和学术界从古代到现代的汇率决定理论串联成一条线。',
+    steps: [
+      {stage:'基础认读：标价法与多维汇率',
+       gap:'先分清【直接/间接标价法】、【买入/卖出/中间汇率】、【即期与远期汇率（升水/贴水）】；光看双边名义汇率会失真，于是引入剔除通胀的【实际汇率】、对一篮子贸易伙伴加权的【有效汇率】以及管制下的【复汇率】和【外汇市场】。',
+       hole:'概念懂了，核心灵魂拷问来了：到底是什么决定了 1 美元值 7 块还是 6 块？',
+       ids:['fa16','fa17','f08','fa21','fa18','fa19','fa20','fa22']},
+      {stage:'决定理论演变：贸易流量 → 物价 → 利率 → 资产与超调',
+       gap:'先掌握现实中【影响汇率变动的因素】（收支、通胀、利率、预期、干预），再看理论步步深入：\n①早期【国际借贷说】只看外汇收支流量；\n②长期看商品物价：卡塞尔提出【购买力平价 PPP】（一价定律，高通胀国货币必贬值）；\n③漏洞：短期资本流动比买货快得多！凯恩斯提出【利率平价说】（高利率货币远期必贴水，抵消利差）；\n④现代【资产市场说】把货币当金融资产；多恩布什进一步发现商品调价慢、金融调价快，导致政策冲击下汇率短期剧烈过头再回调——即【汇率超调模型】！',
+       hole:'串联记忆：借贷说(看贸易) → PPP(看长期物价) → 利率平价(看短期利差) → 资产说与超调(看金融资产与粘性)。',
+       ids:['f07','fa29','f09','fa30','fa31','f10']}
+    ]
+  },
+  '2|第5章 外汇业务与风险': {
+    why: '第4章讲汇率波动不可避免，第5章落到企业和银行的实操：“汇率一乱跳就会亏钱，怎么识别风险、怎么用金融工具锁死汇率甚至反手套利？”',
+    steps: [
+      {stage:'痛点诊断：外汇风险的三副面孔',
+       gap:'跨国企业面对三大【外汇风险】：已签约未收款的现金流损失叫【交易风险】；合并外币财务报表的账面损益叫【折算风险】；汇率长期变动削弱企业竞争力的叫【经济风险】。',
+       hole:'怎么对冲这些风险（套期保值）？金融市场一步步发明出更灵活的衍生工具！',
+       ids:['f11','fa28']},
+      {stage:'避险与套利工具箱的演进',
+       gap:'①最基础：银行柜台签【远期外汇交易】提前锁汇率，或一买一卖错期做【掉期交易】；\n②嫌柜台违约风险高、不方便转让？交易所推出标准化的【外汇期货】；\n③嫌期货锁死价格、涨了也赚不到？发明只交期权费、有利就行权不利就放弃的【外汇期权】；\n④市场出现价差/利差失衡时，交易员通过【套汇与抛补套利】赚无风险利润（也是434必考计算题！）。',
+       hole:'串联记忆：先认3种风险 → 衍生工具升级(远期/掉期 → 标准化期货 → 进可攻退可守的期权) → 套汇套利计算。',
+       ids:['fa25','fa26','fa23','fa24','fa27','f12']}
+    ]
+  },
+  '2|第6章 国际金融市场': {
+    why: '跨国企业和政府去哪儿筹大钱、做投资？第6章拆解全球资本大池子：先懂最关键的“法外之地——离岸市场”，再逐一盘点五大子市场。',
+    steps: [
+      {stage:'核心引擎：离岸金融市场与欧洲美元的崛起',
+       gap:'二战后因冷战政治顾虑＋美国Q条例利率管制，大量美元逃到伦敦存贷，催生不受美国监管的【欧洲货币/离岸美元】与【离岸金融市场】（基准利率曾为【LIBOR】），形成“低监管成本与高风险传染”并存的制度双刃剑（2025年20分大论述！）。',
+       hole:'大池子建好后，按融资期限和工具分成不同专柜：',
+       ids:['fa33','f13','f14','pd01','fa34']},
+      {stage:'五大专柜：短期货币 → 银行信贷 → 债券 → 股票 → 信托',
+       gap:'缺短期周转去【国际货币市场】；借中长期大额资金找银团【国际信贷】；发债融资分清外国债券与【欧洲债券（国际债券分类）】；股权融资走跨国IPO/ADR呈现【股票市场国际化】；灵活定制资产管理用【国际信托投资】。',
+       hole:'串联记忆：先吃透“离岸/欧洲美元”核心，再按“短(货币)→借(信贷)→债(欧洲/外国债)→股(国际化)→信托”记住五大市场。',
+       ids:['pb07','f16','f15','fa35','pb08','pd10','pd06']}
+    ]
+  },
+  '2|第7章 汇率与货币体系': {
+    why: '前面都在讲市场和工具，第7章站到央行和世界各国的高度，回答宏观终极难题：“开放经济体怎么同时稳国内经济和稳汇率？全球货币体系往哪去？”',
+    steps: [
+      {stage:'政策撞墙：米德冲突 → 蒙代尔三角 → 政策搭配',
+       gap:'一国既想国内充分就业无通胀（内部均衡），又想国际收支平衡（外部均衡）。只用一种工具必然顾此失彼——即【米德冲突】；克鲁格曼/蒙代尔更揭示【不可能三角】（汇率稳定、资本自由流动、货币政策独立三者最多选二）；解法是用财政政策主攻内部、货币政策主攻外部（【内外均衡政策搭配】）。',
+       hole:'既然单国管货币这么纠结，邻国干脆放弃本币合用一种钱行不行？',
+       ids:['f19','f20','fa42']},
+      {stage:'区域实验与多边协调：最优货币区 → 欧元 → IMF/世行',
+       gap:'蒙代尔提出【最优货币区理论】，欧洲历经支付同盟→维尔纳→EMS→马约落地【欧洲货币一体化（欧元）】（2023论述！）；全球层面则靠【IMF与世界银行】履行【国际金融机构功能】稳秩序、救危机。',
+       hole:'落回中国主场：中国怎么破局走向世界？',
+       ids:['f18','pd08','fa39','fa41','pd07']},
+      {stage:'中国路径：人民币汇率改革 ＋ 人民币国际化',
+       gap:'从盯住美元→参考一篮子货币→811汇改有管理浮动（【人民币汇率改革】），同步借贸易结算、离岸中心与CIPS推进【人民币国际化】。',
+       hole:'串联记忆：撞墙(米德/不可能三角) → 组团(欧元区)＋救火(IMF) → 中国突围(人民币汇改与国际化)。',
+       ids:['f17','fa40']}
+    ]
+  },
+  '2|第8章 国际金融危机': {
+    why: '如果第7章的内外均衡没协调好、监管失控或债务泡沫破裂，就会爆发第8章的“金融大地震”——整章按“危机爆发 → 宏观传导困境 → 反思改革”展开。',
+    steps: [
+      {stage:'大地震实录：货币危机、债务危机与亚洲危机',
+       gap:'理解【金融危机/国际金融危机】的传染性：固定汇率＋短期外债错配＋过早开放资本引爆【货币危机与1997亚洲货币危机】（2022真题）；财政赤字失控又没有独立印钞权引爆欧洲【主权债务危机】。',
+       hole:'危机发生后，宏观经济会陷入哪两种最可怕的泥潭？',
+       ids:['f21','fa36','fa37','pd11','fa38']},
+      {stage:'两种致命宏观泥潭：滞胀 vs 债务-通缩螺旋',
+       gap:'供给冲击下失业与通胀齐飞叫【滞胀】（打破短期【菲利普斯曲线】替代关系，长期归于自然失业率）；泡沫破裂后资产暴跌、实际债务越还越重，陷入【费雪效应与债务-通缩螺旋】（2024年20分大论述，典型如日本三十年通缩！）。',
+       hole:'每次大危机之后，世界怎么反思和补漏洞？',
+       ids:['pd02','pd03','pd04']},
+      {stage:'反思与演进：金融创新双刃剑 ＋ 国际体系改革',
+       gap:'【金融创新】既分散风险又造出次贷这种巨雷；危机倒逼【国际金融体系改革】（加强宏观审慎监管、改革IMF话语权、推动储备多元化）。',
+       hole:'串联记忆：危机的两种典型形态(货币/债务) → 宏观两难(滞胀/债务通缩) → 创新反思与体系改革。',
+       ids:['pb09','pb10']}
+    ]
+  },
+  '3|第1章 国际营销': {
+    why: '进入第4大模块“企业跨国实战运营”。东西造出来了，第1章讲“怎么卖给外国人”——严格遵循商学院经典决策流：【先找谁买(STP) → 再定统不统一(标准/差异) → 最后怎么卖(4P)】。',
+    steps: [
+      {stage:'第一步定战略（STP）：细分 → 选目标 → 定位',
+       gap:'世界太大不能盲卖：先把全球消费者按收入/文化切块（【市场细分】）→ 按步骤筛出最有潜力的国家人群（【选择目标市场步骤】）→ 在顾客心里占领独特心智（【市场定位】）。',
+       hole:'选好市场后，面临跨国营销最经典的两难：',
+       ids:['oa10','oa11','o01','o03']},
+      {stage:'第二步解两难：标准化 vs 差异化',
+       gap:'全球卖同一款省研发省成本（【产品标准化】），但可能水土不服；按各国口味改产品更受欢迎（【产品差异化】），但成本飙升——需结合产品性质、文化差异与法规权衡。',
+       hole:'大方向定了，落实到卖货四板斧！',
+       ids:['o02']},
+      {stage:'第三步落执行（4P）：价格、渠道与整合传播',
+       gap:'围绕【营销组合4P】：定价在【撇脂定价、成本加成、价格歧视】间切换；货通过【国际分销渠道】送达终端；推广则靠【整合营销传播】让品牌声音全球一致。',
+       hole:'串联记忆：STP找人 → 标准化/差异化定调 → 4P(定价/渠道/传播)卖货。',
+       ids:['oa12','oa13','oa14','oa15','oa16','o04']}
+    ]
+  },
+  '3|第2章 供应链': {
+    why: '全球卖货背后，是横跨几十个国家的零部件采购、生产和运送。第2章讲“怎么把一条脆弱的长链管得既省钱又不断链”。',
+    steps: [
+      {stage:'宏观俯瞰：全球价值链与微笑曲线',
+       gap:'跨国公司把研发、制造、品牌拆到全球（【全球价值链】），附加值两头高中间低形成【微笑曲线】——中国制造正努力从底端向研发与品牌两端爬升。',
+       hole:'链条拉这么长，平时怎么压成本提效率？',
+       ids:['oa20','oa21','o06']},
+      {stage:'极致降本及其副作用：国际物流、JIT 与牛鞭/断链风险',
+       gap:'靠【国际物流】与丰田式【准时制生产 JIT】（零库存）把仓储压到极致，再用【逆向物流】管退货回收；但信息不透明会逐级放大需求波动形成【牛鞭效应】，遇疫情/战争立刻触发【供应链断链风险】。',
+       hole:'怎么既要高效又要抗风险？',
+       ids:['oa17','oa18','oa19','pb15','pb16']},
+      {stage:'破局钥匙：信息技术赋能数字化供应链',
+       gap:'用云计算、大数据、物联网与区块链打通上下游实时信息（【信息技术对供应链的作用】，2025真题！），直接掐断牛鞭效应、提升可视化与抗中断韧性。',
+       hole:'串联记忆：价值链格局(微笑曲线) → 效率与痛点(物流/JIT vs 牛鞭/断链) → 科技破局(信息技术)。',
+       ids:['o05']}
+    ]
+  },
+  '3|第3章 国际会计与税收': {
+    why: '公司在十个国家同时赚钱，账本标准不一样、各国税局都来收税。第3章解决跨国CFO最头疼的两件事：“账怎么并？税怎么合法地少交？”',
+    steps: [
+      {stage:'算账与管钱：跨国会计差异与国际财务管理',
+       gap:'各国法律、融资体制、通胀不同导致【跨国会计差异】，加大合并报表与跨国投融资难度；CFO通过【国际财务管理与国际营运资本管理】统筹全球现金池与筹资成本。',
+       hole:'账算清了，最大的痛点来了：东道国收一次企业税，利润汇回母国又要收一次！',
+       ids:['oa22','pb11','pb12']},
+      {stage:'税务博弈：重复征税、税收饶让与国际避税',
+       gap:'针对【国际重复征税】，各国通过税收协定用免税法、抵免法以及保护发展中国家优惠的【税收饶让】来减负；精明的跨国公司则利用【离岸公司】与转移定价搞【国际避税】；同时准入规则上需紧盯东道国【外资准入负面清单】。',
+       hole:'串联记忆：账不同(会计差异/财务管理) → 税太重(重复征税/税收饶让) → 避税与准入(避税/离岸/负面清单)。',
+       ids:['o07','oa23','oa24','oa25','oa26']}
+    ]
+  },
+  '3|第4章 商务环境与文化': {
+    why: '为什么很多国内巨头一出国就栽大跟头？第4章讲的是藏在水面下的“三大隐形暗礁”：【文化暗礁 → 政治伦理暗礁 → 法律暗礁】。',
+    steps: [
+      {stage:'第一礁：文化差异与跨文化管理',
+       gap:'展开【国际商务】首先撞上【文化】差异：外派人员遭遇【文化冲击】，企业并购运营爆发【跨文化冲突】。怎么量化不同国家性格？靠【霍夫斯泰德文化维度】（权力距离/个人主义/不确定性规避等），再对症下药采取【跨文化管理策略】。',
+       hole:'跨过文化关，还有更硬的政府与价值观红线！',
+       ids:['oa01','oa02','oa03','oa04','oa06','oa05']},
+      {stage:'第二礁：政治风险与商业伦理',
+       gap:'东道国政局动荡、政策突变或征收带来【政治风险】；劳工权益、环保与反腐败触及【商业伦理与企业社会责任（ESG）】，一不小心就被抵制罚款。',
+       hole:'最后一道硬杠杠：吃官司按哪国法律判？',
+       ids:['oa08','oa07']},
+      {stage:'第三礁：国际商法与欧美产品责任法差异',
+       gap:'先分清全球两大法系【普通法系（判例） vs 大陆法系（成文法）】与【国际商法渊源】，再掌握高频真题【欧美产品责任法差异】（美欧在受害人范围、免责事由、时效与美国惩罚性赔偿上的区别）。',
+       hole:'串联记忆：三层避雷指南——文化(霍夫斯泰德) → 政治/伦理 → 法律(两大法系/产品责任法)。',
+       ids:['oa09','pb13','pb14','pd12']}
+    ]
+  }
+};
+
+X.STORIES = STORIES;
+
+function cardById(id){
+  for(var i=0;i<DATA.length;i++){ if(DATA[i] && DATA[i].id === id) return DATA[i]; }
+  return null;
+}
+
+/* 辅助：复用标红与例子 */
+function markSimple(text){
+  var s = X.esc(text || '');
+  try{
+    var terms = ['比较优势','绝对优势','机会成本','要素禀赋','里昂惕夫之谜','规模经济','产品生命周期','产业内贸易','钻石模型','战略性贸易政策','幼稚产业保护','名义保护率','有效保护率','非关税壁垒','进口配额','绿色壁垒','碳关税','反倾销','反补贴','保障措施','贸易创造','贸易转移','关税同盟','自由贸易区','最惠国待遇','国民待遇','原产地规则','RCEP','CPTPP','垄断优势','内部化','区位优势','OLI','折衷范式','小岛清','水平型','垂直型','绿地投资','跨国并购','转移定价','国际收支','马歇尔-勒纳条件','J曲线','布雷顿森林体系','特里芬难题','牙买加体系','购买力平价','利率平价','汇率超调','交易风险','折算风险','经济风险','外汇期货','外汇期权','离岸金融市场','欧洲美元','米德冲突','蒙代尔三角','最优货币区','费雪','债务-通缩','滞胀','菲利普斯曲线','标准化','差异化','牛鞭效应','准时制','霍夫斯泰德','国际重复征税','税收饶让'];
+    var found = terms.filter(function(w){ return String(text||'').indexOf(w) >= 0; }).sort(function(a,b){ return b.length - a.length; });
+    if(found.length){
+      var re = new RegExp('(' + found.map(function(w){ return w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'); }).join('|') + ')', 'g');
+      s = s.replace(re, '<mark class="mx-term">$1</mark>');
+    }
+  }catch(e){}
+  return s;
+}
+
+/* ==================================================================
+   2. 考点高清详情弹窗（导图点考点、演变故事点考点，都能直接看全！）
+   ================================================================== */
+X.openCardDetailModal = function(id){
+  var k = cardById(id);
+  if(!k){ X.toast('没找到该考点详情'); return; }
+  var st = X.st ? (X.st(k.id) || {}) : {};
+  var ex = X.findEx ? X.findEx(k.id) : null;
+  var ck = (k.m||0) + '|' + (k.ch||'');
+  var story = STORIES[ck];
+  var g = (X.GRAPH && (X.GRAPH[k.id] || (k.parent && X.GRAPH[k.parent]))) || null;
+
+  // 找出它在演进故事里的位置
+  var roleHtml = '';
+  if(story && story.steps){
+    for(var i=0;i<story.steps.length;i++){
+      var step = story.steps[i];
+      if(step.ids.indexOf(k.id) >= 0 || (k.parent && step.ids.indexOf(k.parent) >= 0)){
+        roleHtml = '<div class="st-role"><b>🧩 在本章演变中的位置（第 ' + (i+1) + '/' + story.steps.length + ' 环）：' + X.esc(step.stage) + '</b>'
+          + '<div>' + X.esc(step.gap) + '</div>'
+          + (step.hole ? '<div class="st-hole">👉 承上启下：' + X.esc(step.hole) + '</div>' : '')
+          + '</div>';
+        break;
+      }
+    }
+  }
+
+  X.openShell('wide');
+  X._panelKind = 'detail';
+  var p = document.getElementById('imxPanel');
+  var h = '<div class="imx-h"><div><b>' + X.esc(k.t || k.id) + '</b>'
+    + '<div class="imx-sub">' + X.esc((MOD_NAMES[k.m]||'') + ' · ' + (k.ch||'') + ' · ' + (k.lv||'') + '级 · ' + (k.ty||''))
+    + (k.src && k.src !== '—' ? (' · ' + X.esc(k.src)) : '')
+    + ' · 掌握度 ' + (st.m||0) + '/6</div></div>'
+    + '<button class="imx-x" data-x="1">×</button></div>';
+
+  h += '<div class="imx-body">';
+  if(roleHtml) h += roleHtml;
+
+  h += '<div class="imx-q" style="font-size:15px;margin:6px 0 10px">' + X.esc(k.q || k.t) + '</div>';
+  h += '<div class="imx-ref"><label>标准表述（红色为必背术语）</label><p style="white-space:pre-wrap;line-height:1.85">' + markSimple(k.a || '暂无') + '</p></div>';
+
+  // 如果是母卡，直接展开所有子卡要点
+  if(X.SUBS && X.SUBS[k.id]){
+    h += '<div class="imx-sec">拆解子考点</div>';
+    X.SUBS[k.id].forEach(function(s, idx){
+      h += '<div class="imx-ref" style="margin-top:6px"><label>' + (idx+1) + '. ' + X.esc(s.q) + '</label><p style="white-space:pre-wrap;line-height:1.75">' + markSimple(s.a) + '</p></div>';
+    });
+  }
+
+  if(ex && (ex.eg || ex.sc || ex.own)){
+    h += '<div class="imx-eg"><label>💡 通俗例子</label>';
+    if(ex.eg) h += '<p>' + X.esc(ex.eg) + '</p>';
+    if(ex.sc) h += '<p style="color:#8a6a2f">场景：' + X.esc(ex.sc) + '</p>';
+    if(ex.own) h += '<p>我的例子：' + X.esc(ex.own) + '</p>';
+    h += '</div>';
+  }
+
+  if(g){
+    var rels = [];
+    (g.cluster || []).concat(g.chain || []).forEach(function(rid){
+      if(rid !== k.id && rels.indexOf(rid) < 0 && cardById(rid)) rels.push(rid);
+    });
+    if(rels.length){
+      h += '<div class="imx-sec">🔗 顺藤摸瓜看关联考点</div><div class="imx-chips">';
+      rels.slice(0, 6).forEach(function(rid){
+        var rc = cardById(rid);
+        h += '<span class="imx-chip" style="cursor:pointer" data-detail="' + X.esc(rid) + '">' + X.esc(rc.t) + '</span>';
+      });
+      h += '</div>';
+    }
+  }
+
+  h += '<div id="stAiExplain" style="margin-top:10px"></div>';
+  h += '<div class="imx-row" style="margin-top:14px;flex-wrap:wrap">'
+    + '<button class="imx-btn" data-act="study">开始背这一张</button>'
+    + '<button class="imx-btn ghost" data-act="story">📖 听懂本章演变故事</button>'
+    + '<button class="imx-btn ghost" data-act="ai">🤖 AI大白话讲透它</button>'
+    + '<button class="imx-btn ghost" data-act="hot">📰 出一道时政题</button>'
+    + '</div>';
+  h += '</div>';
+
+  p.innerHTML = h;
+  p.querySelector('[data-x]').onclick = X.close;
+  p.querySelectorAll('[data-detail]').forEach(function(el){
+    el.onclick = function(){ X.openCardDetailModal(this.getAttribute('data-detail')); };
+  });
+  p.querySelector('[data-act="study"]').onclick = function(){
+    X.close();
+    if(typeof startCard === 'function') startCard(k.ty === '母卡' && cardById(k.id+'s1') ? (k.id+'s1') : k.id);
+  };
+  p.querySelector('[data-act="story"]').onclick = function(){ X.openChapterStory(ck); };
+  p.querySelector('[data-act="hot"]').onclick = function(){ X.openCurrentAffairs(k); };
+  p.querySelector('[data-act="ai"]').onclick = async function(){
+    var box = document.getElementById('stAiExplain');
+    if(!X.ai || !X.ai.load || !X.ai.load().key){ X.toast('请先去「AI → 设置」填 API Key'); return; }
+    var btn = this; btn.disabled = true; btn.textContent = 'AI 讲解中…';
+    box.innerHTML = '<div class="imx-tip">AI 名师正在用大白话拆解这个考点和前因后果…</div>';
+    try{
+      var sys = '你是434国际商务考研金牌名师，擅长用通俗生活比喻讲透抽象理论，并点明它和同章前后知识点的因果演变关系。输出简洁清晰纯文本，不用markdown，250字以内。';
+      var usr = '请帮我彻底听懂这个考点：' + k.t + '（所属章节：' + k.ch + '）\n标准答案：' + (k.a||'')
+        + '\n请分3点讲：1.一句话大白话本质；2.举一个秒懂的生活或商业例子；3.它为什么出现在这一章、填补了前面什么问题（或引出了什么）？';
+      var txt = await X.ai.chat([{role:'system',content:sys},{role:'user',content:usr}], 700);
+      box.innerHTML = '<div class="imx-eg"><label>🤖 AI 名师大白话精讲</label><p style="white-space:pre-wrap">' + X.esc(txt) + '</p></div>';
+    }catch(e){
+      box.innerHTML = '<div class="imx-ref"><label>讲解失败</label><p>' + X.esc(e.message) + '</p></div>';
+    }
+    btn.disabled = false; btn.textContent = '🤖 AI大白话讲透它';
+  };
+};
+
+/* ==================================================================
+   3. 「2分钟听懂本章演变故事」弹窗（全书 22 章 + AI 费曼追问）
+   ================================================================== */
+X.openChapterStory = function(chKey){
+  var chapters = X.buildOutlineTree ? X.buildOutlineTree() : [];
+  var curKey = chKey || (chapters[0] && chapters[0].key) || '0|第1章 国际贸易理论';
+  var chObj = chapters.find(function(c){ return c.key === curKey; }) || chapters[0];
+  var story = STORIES[curKey];
+
+  X.openShell('wide');
+  X._panelKind = 'story';
+  var p = document.getElementById('imxPanel');
+
+  var h = '<div class="imx-h"><div><b>📖 听懂本章演变 · ' + X.esc((chObj ? chObj.modName + ' · ' + chObj.ch : curKey)) + '</b>'
+    + '<div class="imx-sub">先彻底弄懂“为什么放同一章＋怎么一步步打补丁演变”，理解了再背效率翻倍</div></div>'
+    + '<button class="imx-x" data-x="1">×</button></div>';
+
+  h += '<div class="imx-body">';
+  // 快速切章下拉框
+  h += '<div class="sys-chpick"><select id="stChSel">';
+  chapters.forEach(function(c){
+    h += '<option value="' + X.esc(c.key) + '"' + (c.key===curKey?' selected':'') + '>'
+      + X.esc(c.modName + ' · ' + c.ch + ' (' + c.cards.length + '条)') + '</option>';
+  });
+  h += '</select></div>';
+
+  if(story){
+    h += '<div class="st-why"><b>🎯 这一大章到底在讲什么？为什么放一起？</b><p>' + X.esc(story.why) + '</p></div>';
+    h += '<div class="st-timeline">';
+    story.steps.forEach(function(st, i){
+      h += '<div class="st-step">'
+        + '<div class="st-num">' + (i+1) + '</div>'
+        + '<div class="st-card">'
+        + '<div class="st-stage">' + X.esc(st.stage) + '</div>'
+        + '<div class="st-gap">' + X.esc(st.gap).replace(/\n/g,'<br>') + '</div>'
+        + (st.hole ? '<div class="st-hole">⚡ ' + X.esc(st.hole) + '</div>' : '')
+        + '<div class="st-kps">';
+      (st.ids || []).forEach(function(id){
+        var c = cardById(id);
+        if(!c) return;
+        h += '<button type="button" class="st-kp" data-det="' + X.esc(id) + '">'
+          + '<i class="lv' + X.esc(c.lv||'B') + '">' + X.esc(c.lv||'B') + '</i> ' + X.esc(c.t) + '</button>';
+      });
+      h += '</div></div></div>';
+    });
+    h += '</div>';
+  }else if(chObj){
+    h += '<div class="st-why"><b>🎯 本章主线</b><p>' + X.esc(chObj.line) + '</p></div>';
+  }
+
+  h += '<div class="imx-row" style="margin-top:12px;flex-wrap:wrap">'
+    + '<button class="imx-btn" id="stGoDictate">听懂了！立刻去默写本章大纲</button>'
+    + '<button class="imx-btn ghost" id="stAiStory">🤖 让 AI 用生活故事再讲一遍</button>'
+    + '<button class="imx-btn ghost" id="stAiCheck">🎯 AI 费曼考问（验真懂）</button>'
+    + '</div>';
+  h += '<div id="stAiBox" style="margin-top:10px"></div>';
+  h += '</div>';
+
+  p.innerHTML = h;
+  p.querySelector('[data-x]').onclick = X.close;
+  p.querySelector('#stChSel').onchange = function(){ X.openChapterStory(this.value); };
+  p.querySelectorAll('[data-det]').forEach(function(b){
+    b.onclick = function(){ X.openCardDetailModal(this.getAttribute('data-det')); };
+  });
+  p.querySelector('#stGoDictate').onclick = function(){
+    if(X.openSys) X.openSys('outline', curKey);
+  };
+
+  p.querySelector('#stAiStory').onclick = async function(){
+    var box = document.getElementById('stAiBox');
+    if(!X.ai || !X.ai.load || !X.ai.load().key){ X.toast('请先去「AI → 设置」填 API Key'); return; }
+    var btn = this; btn.disabled = true; btn.textContent = 'AI 讲故事中…';
+    box.innerHTML = '<div class="imx-tip">AI 名师正在用通俗生活故事串联整章演变逻辑…</div>';
+    try{
+      var titles = (chObj ? chObj.cards : []).map(function(c){ return c.t; }).join('、');
+      var sys = '你是434国际商务考研顶级名师。请用生动、接地气的“连续剧/漏洞打补丁”叙事方式，把这一整章为什么按这个顺序演进讲得让人拍案叫绝、听完就能顺着逻辑回忆出所有考点。不用markdown，350字以内。';
+      var usr = '章节：' + (chObj ? chObj.modName + '·' + chObj.ch : curKey)
+        + '\n核心演进逻辑：' + (story ? story.why : '')
+        + '\n本章考点：' + titles;
+      var txt = await X.ai.chat([{role:'system',content:sys},{role:'user',content:usr}], 900);
+      box.innerHTML = '<div class="imx-eg"><label>🤖 AI 名师通俗串讲</label><p style="white-space:pre-wrap;line-height:1.8">' + X.esc(txt) + '</p></div>';
+    }catch(e){
+      box.innerHTML = '<div class="imx-ref"><label>失败</label><p>' + X.esc(e.message) + '</p></div>';
+    }
+    btn.disabled = false; btn.textContent = '🤖 让 AI 用生活故事再讲一遍';
+  };
+
+  p.querySelector('#stAiCheck').onclick = async function(){
+    var box = document.getElementById('stAiBox');
+    if(!X.ai || !X.ai.load || !X.ai.load().key){ X.toast('请先去「AI → 设置」填 API Key'); return; }
+    var btn = this; btn.disabled = true; btn.textContent = 'AI 出追问中…';
+    box.innerHTML = '<div class="imx-tip">AI 正在准备 2 道直击“演变逻辑”的费曼检验题…</div>';
+    try{
+      var stepsTxt = story ? story.steps.map(function(s){ return s.stage + '：' + s.gap + ' ' + (s.hole||''); }).join('\n') : '';
+      var sys = '你是434国际商务严厉教练。不要问死记硬背的定义，专门出2道检验“是否真正理解本章前后演变因果/为什么旧理论有漏洞才提出新理论”的大白话追问。只输出JSON，不要markdown。';
+      var usr = '章节：' + (chObj ? chObj.ch : curKey) + '\n演进脉络：\n' + stepsTxt
+        + '\n输出JSON：{"q1":"追问1","q2":"追问2","key":"参考逻辑要点"}';
+      var txt = await X.ai.chat([{role:'system',content:sys},{role:'user',content:usr}], 700);
+      var qobj = X.ai.parseJSON(txt);
+      box.innerHTML = '<div class="sys-case"><h4>🎯 费曼检验（用你自己的大白话回答，不许照抄）</h4>'
+        + '<div class="sys-qs"><div><b>追问 1：</b>' + X.esc(qobj.q1||'') + '</div><div><b>追问 2：</b>' + X.esc(qobj.q2||'') + '</div></div>'
+        + '<textarea id="stFeynAns" class="imx-ta" style="min-height:95px;margin-top:8px" placeholder="用自己的话讲清楚：因为前面xxx有漏洞，所以后面才提出xxx…"></textarea>'
+        + '<div class="imx-row"><button class="imx-btn" id="stFeynSub">提交给 AI 检验我真懂了没</button></div>'
+        + '<div id="stFeynRes" style="margin-top:8px"></div></div>';
+      document.getElementById('stFeynSub').onclick = async function(){
+        var a = (document.getElementById('stFeynAns').value||'').trim();
+        if(a.length < 10){ X.toast('先用自己的话讲一讲再交！'); return; }
+        var sb = this, ro = document.getElementById('stFeynRes');
+        sb.disabled = true; sb.textContent = '检验中…';
+        try{
+          var rtxt = await X.ai.chat([
+            {role:'system', content:'你是434严厉费曼教练。判断学生是不是真的理解了前后演变逻辑（不是死背名词）。用纯文本简洁回复：先给【真懂/半懂/没懂】结论，再指出哪一环逻辑卡壳了，最后给一句点睛总结。180字以内。'},
+            {role:'user', content:'追问1：'+qobj.q1+'\n追问2：'+qobj.q2+'\n参考要点：'+qobj.key+'\n学生回答：'+a}
+          ], 600);
+          ro.innerHTML = '<div class="imx-ref"><label>AI 费曼检验结果</label><p style="white-space:pre-wrap">' + X.esc(rtxt) + '</p></div>';
+        }catch(err){
+          ro.innerHTML = '<div class="imx-ref"><label>失败</label><p>' + X.esc(err.message) + '</p></div>';
+        }
+        sb.disabled = false; sb.textContent = '提交给 AI 检验我真懂了没';
+      };
+    }catch(e){
+      box.innerHTML = '<div class="imx-ref"><label>失败</label><p>' + X.esc(e.message) + '</p></div>';
+    }
+    btn.disabled = false; btn.textContent = '🎯 AI 费曼考问（验真懂）';
+  };
+};
+
+/* ==================================================================
+   4. 给贯通作战台的热力章节卡自动注入「📖 听懂演变」按钮
+   ================================================================== */
+var moStory = new MutationObserver(function(){
+  var cards = document.querySelectorAll('#sysBody .sys-chcard');
+  if(!cards.length) return;
+  cards.forEach(function(card){
+    var btns = card.querySelector('.sys-chbtns');
+    if(!btns || btns.querySelector('[data-stry]')) return;
+    var moBtn = btns.querySelector('[data-mo]');
+    if(!moBtn) return;
+    var ck = moBtn.getAttribute('data-mo');
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('data-stry', ck);
+    b.textContent = '📖 听懂演变';
+    b.style.background = '#fff7ed';
+    b.style.borderColor = '#fed7aa';
+    b.style.color = '#c2410c';
+    b.onclick = function(){ X.openChapterStory(ck); };
+    btns.insertBefore(b, btns.firstChild);
+  });
+});
+moStory.observe(document.body, {childList:true, subtree:true});
+
+/* ==================================================================
+   5. 样式
+   ================================================================== */
+var st = document.createElement('style');
+st.id = 'storyV1Style';
+st.textContent = `
+.st-why{padding:12px 14px;background:linear-gradient(135deg,#eef4ff,#f5f3ff);border:1px solid #d5e2ff;border-radius:12px;margin-bottom:14px}
+.st-why b{display:block;font-size:13.5px;color:#1e3a8a;margin-bottom:5px}
+.st-why p{margin:0;font-size:13px;line-height:1.75;color:#2c3a57}
+.st-timeline{position:relative;padding-left:26px}
+.st-timeline:before{content:'';position:absolute;left:11px;top:12px;bottom:12px;width:2px;background:linear-gradient(180deg,#3665f3,#93c5fd)}
+.st-step{position:relative;margin-bottom:12px}
+.st-num{position:absolute;left:-26px;top:10px;width:22px;height:22px;border-radius:50%;background:#3665f3;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(54,101,243,.35)}
+.st-card{background:#fff;border:1px solid #e2e8f4;border-radius:12px;padding:11px 13px}
+.st-stage{font-size:13.5px;font-weight:700;color:#1e293b;margin-bottom:5px}
+.st-gap{font-size:12.8px;line-height:1.72;color:#334155}
+.st-hole{margin-top:6px;padding:6px 9px;background:#fff7ed;border-left:3px solid #f59e0b;border-radius:6px;font-size:12.2px;line-height:1.6;color:#9a3412}
+.st-kps{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.st-kp{display:inline-flex;align-items:center;gap:4px;border:1px solid #d7e2f7;background:#f8faff;color:#1d4ed8;border-radius:16px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer}
+.st-kp:hover{background:#3665f3;color:#fff;border-color:#3665f3}
+.st-kp i{font-style:normal;font-size:10px;padding:1px 4px;border-radius:4px;font-weight:700}
+.st-role{padding:10px 12px;background:#f5f8ff;border:1px solid #d7e3fc;border-radius:10px;margin-bottom:10px;font-size:12.5px;line-height:1.65;color:#2c3a57}
+.st-role b{display:block;color:#1e40af;margin-bottom:4px}
+`;
+document.head.appendChild(st);
+
+console.log('[434] 全书22章演进导读 + 导图高清详情已加载');
 })();
 
 </script>
