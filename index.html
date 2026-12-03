@@ -1189,8 +1189,6 @@ updateHeader();
    });
    ================================================================== */
 </script>
-</body>
-</html>
 <script>
 /* ==================================================================
    M2-B  论述骨架 ＋ 排序题
@@ -2928,29 +2926,13 @@ X.close=function(){
   var m=document.getElementById('imxMask'); if(m) m.classList.remove('on');
 };
 
-/* ---------- 7. 今日任务（艾宾浩斯驱动：到期复习 + 每日新学） ---------- */
-X.buildTasks=function(){
-  var all=X.C.kps||[], t=X.today();
-  if(!X.P.tasks || X.P.tasks.date!==t) X.P.tasks={date:t, done:[]};
-  var due=[], fresh=[];
-  for(var i=0;i<all.length;i++){
-    var k=all[i]; if(!k||!k.id) continue;
-    var r=X.P.p[k.id];
-    if(!r || !r.n){ fresh.push(k); continue; }
-    var gap=[0,1,2,4,7,15,30][Math.min(r.n,6)]||30;
-    if((Date.now()-r.last)/86400000>=gap) due.push(k);
-  }
-  var wf=function(k){ return X.C.weight(k); };
-  due.sort(function(a,b){ return wf(b)-wf(a); });
-  var lvO={S:0,A:1,B:2,C:3};
-  fresh.sort(function(a,b){ return (lvO[a.lv]||3)-(lvO[b.lv]||3); });
-  return {due:due, fresh:fresh.slice(0,X.P.quota||8), done:X.P.tasks.done};
-};
 X.taskRow=function(k,kind,n,done){
   var fin=done.indexOf(k.id)>=0;
+  var fl = X.P && X.P.flagged && X.P.flagged[k.id];
+  var sub = fl ? ('⚠️连坐急修 · 来自「'+X.esc(fl.byTitle)+'」') : (k._sysReason ? X.esc(k._sysReason) : (kind+(n?' · 第'+n+'次':'')));
   return '<div class="imx-task'+(fin?' fin':'')+'">'
     +'<span class="imx-lv lv'+X.esc(k.lv||'C')+'">'+X.esc(k.lv||'C')+'</span>'
-    +'<div class="imx-tt"><b>'+X.esc(k.t||k.q||k.id)+'</b><i>'+kind+(n?' · 第'+n+'次':'')+'</i></div>'
+    +'<div class="imx-tt"><b>'+X.esc(k.t||k.q||k.id)+'</b><i>'+sub+'</i></div>'
     +'<button class="imx-go" data-go="'+X.esc(k.id)+'">'+(fin?'再看':'开背')+'</button>'
     +'<button class="imx-fin" data-fin="'+X.esc(k.id)+'" title="标记完成（只记任务，不计掌握）">✓</button>'
     +'</div>';
@@ -3043,17 +3025,6 @@ var X = window.IMX434 = window.IMX434 || {};
 if (X._s2) return; X._s2 = 1;
 
 /* ---------- 9. 轮次进度 ---------- */
-X.progress=function(){
-  var all=X.C.kps||[], total=all.length||1, r1=0, solid=0, mod={};
-  all.forEach(function(k){
-    var r=X.P.p[k.id], m=X.mName(k);
-    if(!mod[m]) mod[m]={all:0,done:0};
-    mod[m].all++;
-    if(r && r.n>=1){ r1++; mod[m].done++; }
-    if(r) solid+=Math.min(r.n/3,1);
-  });
-  return {total:total, r1:r1, p1:r1/total, solid:solid/total, mod:mod};
-};
 X.openRound=function(){
   X.openShell('wide'); X._panelKind='round';
   var pr=X.progress(), p=document.getElementById('imxPanel');
@@ -3077,21 +3048,6 @@ X.openRound=function(){
 };
 
 /* ---------- 10. 例子本 ---------- */
-X.findEx=function(id){
-  var k=X.kpById(id); if(!k) return null;
-  var own=X.P.ex[id]||'';
-  var t=(k.t||'')+' '+(k.q||'');
-  var hit=null;
-  for(var i=0;i<EX.length;i++){
-    var e=EX[i];
-    for(var j=0;j<e.k.length;j++){
-      if(t.indexOf(e.k[j])>=0){ hit=e; break; }
-    }
-    if(hit) break;
-  }
-  if(!hit && !own) return null;
-  return {eg:hit?hit.eg:'', sc:hit?hit.sc:'', own:own};
-};
 X.exHTML=function(k){
   var ex=X.findEx(k.id);
   var h='<details class="imx-ex" id="imxEx-'+X.esc(k.id)+'"><summary><b>'+X.esc(k.t||k.id)+'</b>'
@@ -3174,78 +3130,8 @@ X.kw=function(id){
   return [];
 };
 X.bg=function(s){ var a=[]; for(var i=0;i<s.length-1;i++) a.push(s.slice(i,i+2)); return a; };
-X.score=function(user,k){
-  var u=X.norm(user), ref=X.norm(k.a||'');
-  var ks=X.kw(k.id), hit=[], miss=[], rate=0;
-  if(ks.length){
-    ks.forEach(function(w){
-      var nw=X.norm(w);
-      if(nw && u.indexOf(nw)>=0) hit.push(w); else miss.push(w);
-    });
-    rate=ks.length?hit.length/ks.length:0;
-  }else{
-    var R=X.bg(ref), U={};
-    X.bg(u).forEach(function(b){ U[b]=1; });
-    var h=0; R.forEach(function(b){ if(U[b]) h++; });
-    rate=R.length?h/R.length:0;
-    rate=Math.min(0.85, rate);
-  }
-  return {rate:Math.min(1,Math.max(0,rate)), hit:hit, miss:miss, hasKw:!!ks.length};
-};
-X.gain=function(k,rate){
-  var rec=X.P.p[k.id]||(X.P.p[k.id]={n:0,last:0,ok:0,bad:0});
-  var before=rec.n;
-  var gain=rate>=0.8?2:(rate>=0.6?1:0);
-  if(gain){
-    for(var i=0;i<gain;i++){ try{ if(typeof answer==='function') answer(k.id,true); }catch(e){} }
-    try{ if(typeof markMastered==='function') markMastered(k.id); }catch(e){}
-  }else{
-    try{ if(typeof answer==='function') answer(k.id,false); }catch(e){}
-  }
-  rec=X.P.p[k.id]||(X.P.p[k.id]={n:0,last:0,ok:0,bad:0});
-  if(gain && rec.n<=before) rec.n=before+gain;
-  rec.last=Date.now();
-  if(gain) rec.ok++; else rec.bad++;
-  X.save();
-  if(X.refreshDock) X.refreshDock();
-  if(X.refreshBadge) X.refreshBadge();
-  return gain;
-};
-
 /* ---------- 12. 组卷 ---------- */
 X.shuffle=function(a){ var x=a.slice(); for(var i=x.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=x[i]; x[i]=x[j]; x[j]=t; } return x; };
-X.poolStage=function(){
-  var all=X.C.kps||[], d=X.P.stageDays||7, out=[];
-  all.forEach(function(k){
-    var r=X.P.p[k.id];
-    if(r && r.n && (Date.now()-r.last)/86400000<=d) out.push(k);
-  });
-  return out;
-};
-X.compose=function(pool,kind){
-  var used={}, q=[];
-  var add=function(arr,n){
-    var s=X.shuffle(arr);
-    for(var i=0;i<s.length && n>0;i++){
-      if(!used[s[i].id]){ used[s[i].id]=1; q.push(s[i]); n--; }
-    }
-  };
-  if(kind==='all'){
-    var g={n:[],s:[],c:[],d:[]};
-    pool.forEach(function(k){
-      var t=String(k.ty==null?'':k.ty);
-      if(t.indexOf('计算')>=0) g.c.push(k);
-      else if(t.indexOf('论述')>=0) g.d.push(k);
-      else if(t.indexOf('简答')>=0) g.s.push(k);
-      else g.n.push(k);
-    });
-    add(g.n,8); add(g.s,8); add(g.c,2); add(g.d,2);
-    add(pool,20-q.length);
-    return X.shuffle(q).slice(0,20);
-  }
-  add(pool,10);
-  return X.shuffle(q).slice(0,10);
-};
 })();
 </script>
 <!-- ================= 434 增强包 · 第 3/3 段 ================= -->
@@ -3255,181 +3141,6 @@ X.compose=function(pool,kind){
 'use strict';
 var X = window.IMX434 = window.IMX434 || {};
 if (X._s3) return; X._s3 = 1;
-
-/* ---------- 13. 自测入口 ---------- */
-X.openTest=function(){
-  X.openShell('wide'); X._panelKind='test';
-  var stage=X.poolStage().length, all=(X.C.kps||[]).length;
-  var p=document.getElementById('imxPanel');
-  var h='<div class="imx-h"><div><b>自测</b><div class="imx-sub">两套分开跑，互不干扰</div></div><button class="imx-x" data-x="1">×</button></div>';
-  h+='<div class="imx-body">';
-  h+='<div class="imx-task" style="padding:16px;align-items:flex-start;flex-direction:column;gap:8px">'
-    +'<b style="font-size:14px">阶段性自测</b>'
-    +'<div class="imx-sub" style="margin:0;line-height:1.6">只从今日任务、近 '+(X.P.stageDays||7)+' 天学过的考点里抽 10 题，检验刚背完的有没有留住。</div>'
-    +'<div class="imx-sub" style="margin:0">可抽 <b style="color:#3665f3">'+stage+'</b> 条</div>'
-    +'<button class="imx-btn" data-stage="1">开始阶段性自测</button></div>';
-  h+='<div class="imx-task" style="padding:16px;align-items:flex-start;flex-direction:column;gap:8px;margin-top:12px">'
-    +'<b style="font-size:14px">综合性自测</b>'
-    +'<div class="imx-sub" style="margin:0;line-height:1.6">跨四个模块按权重抽 20 题：名解 8 + 简答 8 + 计算 2 + 论述 2，模拟整卷手感。</div>'
-    +'<div class="imx-sub" style="margin:0">题库 <b style="color:#3665f3">'+all+'</b> 条</div>'
-    +'<button class="imx-btn" data-all="1">开始综合性自测</button></div>';
-  h+='<div class="imx-tip">评分按关键词命中率：≥80% 该考点熟练度 +2 并标记掌握；≥60% +1；低于 60% 记一次错误。<br>阶段性自测没题可抽，说明今天还没开始背——先去今日任务台。</div>';
-  h+='</div>';
-  p.innerHTML=h;
-  var x=p.querySelector('[data-x]'); if(x) x.onclick=X.close;
-  p.querySelector('[data-stage]').onclick=function(){
-    if(!stage){ X.toast('还没有已学记录，先去今日任务台背几条'); return; }
-    X.startTest('stage');
-  };
-  p.querySelector('[data-all]').onclick=function(){
-    if(!all){ X.toast('题库没读出来'); return; }
-    X.startTest('all');
-  };
-};
-
-X.startTest=function(kind){
-  var pool = kind==='stage' ? X.poolStage() : (X.C.kps||[]);
-  if(pool.length<3){ X.toast('可抽的题太少，先去背几条'); return; }
-  var qs=X.compose(pool,kind).map(function(k){ return {kp:k, res:null}; });
-  X.T={kind:kind, qs:qs, i:0, gains:[]};
-  X.renderQ();
-};
-X.T=null;
-X.scoreText=function(){
-  var T=X.T; if(!T) return '0%';
-  var done=T.qs.filter(function(x){ return !!x.res; });
-  if(!done.length) return '0%';
-  var s=0; done.forEach(function(x){ s+=x.res.rate; });
-  return Math.round(s/done.length*100)+'%';
-};
-
-X.renderQ=function(){
-  var T=X.T, it=T.qs[T.i], k=it.kp, p=document.getElementById('imxPanel');
-  var pct=Math.round(T.i/T.qs.length*100);
-  var h='<div class="imx-h"><div><b>'+(T.kind==='all'?'综合性自测':'阶段性自测')+'</b>'
-    +'<div class="imx-sub">第 '+(T.i+1)+' / '+T.qs.length+' 题 · 当前踩点 '+X.scoreText()+'</div></div>'
-    +'<button class="imx-x" data-x="1">×</button></div>';
-  h+='<div class="imx-prog"><i style="width:'+pct+'%"></i></div>';
-  h+='<div class="imx-body" id="imxBody">';
-  h+='<div class="imx-qmeta"><span class="imx-tag">'+X.esc(k.ty||'名解')+'</span>'
-    +'<span class="imx-tag ghost">'+X.mName(k)+'</span>'
-    +'<span class="imx-tag ghost">'+X.esc(k.lv||'')+'</span></div>';
-  h+='<div class="imx-q">'+X.esc(k.q||('请解释：'+(k.t||'')))+'</div>';
-  h+='<textarea id="imxAns" class="imx-ta" placeholder="只写关键词和要点，不用写整段…"></textarea>';
-  h+='<div class="imx-row"><button class="imx-btn" data-sub="1">提交自评</button>'
-    +'<button class="imx-btn ghost" data-skip="1">不会，跳过</button></div>';
-  h+='<div class="imx-hint">评分只看关键词命中，不看字数。写不出就跳过，跳过的会记一次错误。</div>';
-  h+='</div>';
-  p.innerHTML=h;
-  var body=p.querySelector('#imxBody');
-  body.querySelector('[data-sub]').onclick=function(){ X.judge(false); };
-  body.querySelector('[data-skip]').onclick=function(){ X.judge(true); };
-  p.querySelector('[data-x]').onclick=X.close;
-  var ta=body.querySelector('#imxAns'); if(ta) ta.focus();
-};
-
-X.judge=function(skip){
-  var T=X.T, it=T.qs[T.i], k=it.kp;
-  var val=skip?'':((document.getElementById('imxAns')||{}).value||'');
-  if(!skip && !val.trim()){ X.toast('先写几个关键词，或点跳过'); return; }
-  var r=skip?{rate:0,hit:[],miss:[],hasKw:false}:X.score(val,k);
-  it.res=r;
-  var gain=skip?0:X.gain(k,r.rate);
-  T.gains.push({t:k.t||k.id, gain:gain, rate:r.rate});
-  if(gain){ X.chord(); X.confetti(36); }
-  X.renderFb(gain,r);
-};
-
-X.renderFb=function(gain,r){
-  var T=X.T, it=T.qs[T.i], k=it.kp, p=document.getElementById('imxPanel');
-  var pct=Math.round((T.i+1)/T.qs.length*100);
-  var rate=Math.round(r.rate*100);
-  var h='<div class="imx-h"><div><b>第 '+(T.i+1)+' 题 · 自评结果</b>'
-    +'<div class="imx-sub">'+X.mName(k)+' · '+X.esc(k.ty||'')+'</div></div>'
-    +'<button class="imx-x" data-x="1">×</button></div>';
-  h+='<div class="imx-prog"><i style="width:'+pct+'%"></i></div>';
-  h+='<div class="imx-body">';
-  h+='<div class="imx-fb"><div class="imx-rate">'+rate+'<small>%</small></div><div>'
-    +'<div style="font:700 14px/1.4 system-ui;color:'+(gain?'#16894b':'#8a96ad')+'">'
-    +(gain?'熟练度 +'+gain+'，已升级':'这次没升级')+'</div>'
-    +'<div class="imx-sub">'+(r.hasKw?'按关键词命中率计分':'无关键词表，按要点覆盖率估算')+'</div></div></div>';
-  if(r.hit && r.hit.length){
-    h+='<div class="imx-sec">踩到的点</div><div class="imx-chips">';
-    r.hit.forEach(function(w){ h+='<span class="imx-chip">'+X.esc(w)+'</span>'; });
-    h+='</div>';
-  }
-  if(r.miss && r.miss.length){
-    h+='<div class="imx-sec">漏掉的点 <em>'+r.miss.length+'</em></div><div class="imx-chips">';
-    r.miss.forEach(function(w){ h+='<span class="imx-chip miss">'+X.esc(w)+'</span>'; });
-    h+='</div>';
-  }
-  h+='<div class="imx-ref"><label>标准表述</label><p>'+X.esc(k.a||'（暂无）')+'</p></div>';
-  var ex=X.findEx(k.id);
-  if(ex && (ex.eg||ex.sc)){
-    h+='<div class="imx-eg"><label>换个说法理解</label>';
-    if(ex.eg) h+='<p>'+X.esc(ex.eg)+'</p>';
-    if(ex.sc) h+='<p style="color:#8a6a2f">场景：'+X.esc(ex.sc)+'</p>';
-    h+='</div>';
-  }
-  h+='<div class="imx-row"><button class="imx-btn" data-next="1">'
-    +(T.i+1>=T.qs.length?'看结算':'下一题')+'</button></div>';
-  h+='</div>';
-  p.innerHTML=h;
-  p.querySelector('[data-x]').onclick=X.close;
-  p.querySelector('[data-next]').onclick=function(){
-    T.i++;
-    if(T.i>=T.qs.length) X.finishTest(); else X.renderQ();
-  };
-  if(gain>=2) X.confetti(46);
-};
-
-X.finishTest=function(){
-  var T=X.T, n=T.qs.length, sum=0;
-  T.qs.forEach(function(it){ sum+=it.res?it.res.rate:0; });
-  var avg=n?sum/n:0, rate=Math.round(avg*100);
-  var rank=avg>=0.85?'S':(avg>=0.7?'A':(avg>=0.55?'B':'C'));
-  var ups=T.gains.filter(function(g){ return g.gain>0; });
-  var enc=rank==='S'?'这一组几乎是照着答案背出来的，稳住这个手感。'
-    :rank==='A'?'框架已经立住了，把漏掉的点补上就是满分。'
-    :rank==='B'?'大方向对了，缺的是关键术语，回去把加粗词再读一遍。'
-    :'这组偏难，先回今日任务台把标准表述过一遍，明天再测同一批。';
-  var p=document.getElementById('imxPanel');
-  var h='<div class="imx-h"><div><b>'+(T.kind==='all'?'综合性自测 · 结算':'阶段性自测 · 结算')+'</b>'
-    +'<div class="imx-sub">'+n+' 题 · 平均踩点率</div></div><button class="imx-x" data-x="1">×</button></div>';
-  h+='<div class="imx-body imx-result">';
-  h+='<div class="imx-stamp rank'+rank+'">'+rank+'</div>';
-  h+='<div class="imx-big" id="imxBig">0%</div>';
-  h+='<div class="imx-enc">'+enc+'</div>';
-  h+='<div class="imx-sec">本次升级 <em>'+ups.length+'</em> 个考点</div>';
-  if(ups.length){
-    ups.forEach(function(g){
-      h+='<div class="imx-up"><span>'+X.esc(g.t)+'</span><b>熟练度 +'+g.gain+'</b></div>';
-    });
-  }else{
-    h+='<div class="imx-empty">这组没有考点升级，先补漏再测一次</div>';
-  }
-  h+='<div class="imx-row" style="justify-content:center"><button class="imx-btn" data-again="1">再来一组</button>'
-    +'<button class="imx-btn ghost" data-x="1">关闭</button></div>';
-  h+='</div>';
-  p.innerHTML=h;
-  var x1=p.querySelector('[data-x]'); if(x1) x1.onclick=X.close;
-  var x2=p.querySelectorAll('[data-x]'); if(x2[1]) x2[1].onclick=X.close;
-  p.querySelector('[data-again]').onclick=function(){ X.startTest(T.kind); };
-
-  var big=document.getElementById('imxBig'), cur=0;
-  var timer=setInterval(function(){
-    cur+=Math.max(1,Math.round(rate/24));
-    if(cur>=rate){ cur=rate; clearInterval(timer); }
-    big.textContent=cur+'%';
-  },28);
-
-  X.chord();
-  X.confetti(80);
-  setTimeout(function(){ X.confetti(50, window.innerWidth*0.3, window.innerHeight*0.42); },260);
-  setTimeout(function(){ X.confetti(50, window.innerWidth*0.7, window.innerHeight*0.42); },460);
-  if(rank==='S'){ setTimeout(function(){ X.confetti(70); },700); }
-  X.refreshBadge(); X.refreshDock();
-};
 
 /* ---------- 14. 顶部第一轮徽章 / 今日台横幅 / 卡片例子按钮 ---------- */
 X.refreshBadge=function(){
@@ -3453,15 +3164,6 @@ X.miniToday=function(){
   d.innerHTML='<b>今日任务</b><span>复习 '+t.due.length+' · 新学 '+t.fresh.length+' · 已完成 '+done+'/'+listed.length+'</span><button>打开任务台</button>';
   d.querySelector('button').onclick=X.openToday;
   main.insertBefore(d, main.firstChild);
-};
-X.cardPill=function(id){
-  var old=document.getElementById('imxExPill'); if(old) old.remove();
-  if(!id) return;
-  if(!X.findEx(id)) return;
-  var b=document.createElement('button');
-  b.id='imxExPill'; b.className='imx-pill'; b.textContent='💡 看通俗例子';
-  b.onclick=function(){ X.openEx(id); };
-  document.body.appendChild(b);
 };
 
 /* ---------- 15. 挂载（只包装，不改原函数体） ---------- */
@@ -3571,6 +3273,18 @@ X.norm = X.norm || function(s){
   return String(s==null?'':s).toLowerCase().replace(/[\s\u3000，。、；：？！“”‘’（）()《》【】,.;:!?\-—…·%％]/g,'');
 };
 
+/* ---------- 1b. 每日达标/封顶状态（共享） ---------- */
+X.daily = function(){
+  var k = 'imx434_daily', t = X.today();
+  try{
+    var o = JSON.parse(localStorage.getItem(k) || '{}');
+    if(o.date !== t) o = {date:t, pass:{}, gain:{}};
+    o.pass = o.pass || {}; o.gain = o.gain || {};
+    return o;
+  }catch(e){ return {date:t, pass:{}, gain:{}}; }
+};
+X.saveDaily = function(o){ try{ localStorage.setItem('imx434_daily', JSON.stringify(o)); }catch(e){} };
+
 /* ---------- 2. 自带例子库（不再依赖旧闭包里的 EX） ---------- */
 var RAW = [
 '绝对优势|两个人做衣服：甲一小时做2件、乙做1件，甲制衣全面更快。绝对优势比的是谁更省时间。|A国造1吨钢2小时，B国4小时，A国在钢上有绝对优势。',
@@ -3653,14 +3367,16 @@ X.EXD = RAW.split('~').map(function(s){
   return {k:(p[0]||'').split(','), eg:p[1]||'', sc:p[2]||''};
 });
 
-/* ---------- 3. 今日任务：到期复习 + 每日新学 ---------- */
+/* ---------- 3. 今日任务：到期复习 + 每日新学（自动排除母卡与今日已达标） ---------- */
 X.buildTasks = function(){
   var all = []; try{ all = DATA || []; }catch(e){}
-  var t = X.today();
+  var t = X.today(), p = X.daily();
   if(!X.P.tasks || X.P.tasks.date !== t) X.P.tasks = {date:t, done:[]};
   var due = [], fresh = [];
   for(var i=0; i<all.length; i++){
-    var k = all[i], s = X.st(k.id);
+    var k = all[i];
+    if(!k || k.ty === '母卡' || p.pass[k.id]) continue;
+    var s = X.st(k.id);
     if(!s || !s.seen){ fresh.push(k); continue; }
     if(!s.due || s.due <= Date.now()) due.push(k);
   }
@@ -3670,28 +3386,15 @@ X.buildTasks = function(){
   return {due:due, fresh:fresh.slice(0, X.P.quota||8), done:X.P.tasks.done};
 };
 
-/* ---------- 4. 第一轮进度 ---------- */
-X.progress = function(){
-  var all = []; try{ all = DATA || []; }catch(e){}
-  var total = all.length || 1, r1 = 0, solid = 0, mod = {};
-  var cn = ['国贸','投资','金融','运营'];
-  for(var i=0; i<all.length; i++){
-    var k = all[i], s = X.st(k.id), m = cn[k.m] || '其他';
-    if(!mod[m]) mod[m] = {all:0, done:0};
-    mod[m].all++;
-    if(s && s.seen > 0){ r1++; mod[m].done++; }
-    if(s) solid += Math.min((s.m||0)/6, 1);
-  }
-  return {total:total, r1:r1, p1:r1/total, solid:solid/total, mod:mod};
-};
-
-/* ---------- 5. 阶段性自测池 ---------- */
+/* ---------- 4. 阶段性自测池（排除今日已达标） ---------- */
 X.poolStage = function(){
   var all = []; try{ all = DATA || []; }catch(e){}
-  var d = X.P.stageDays || 7, out = [];
+  var d = X.P.stageDays || 7, p = X.daily(), out = [];
   for(var i=0; i<all.length; i++){
-    var s = X.st(all[i].id);
-    if(s && s.seen > 0 && (Date.now()-(s.last||0)) <= d*86400000) out.push(all[i]);
+    var k = all[i];
+    if(!k || p.pass[k.id]) continue;
+    var s = X.st(k.id);
+    if(s && s.seen > 0 && (Date.now()-(s.last||0)) <= d*86400000) out.push(k);
   }
   return out;
 };
@@ -3724,52 +3427,6 @@ X.cardPill = function(id){
   b.id = 'imxExPill'; b.className = 'imx-pill'; b.textContent = '💡 看通俗例子';
   b.onclick = function(){ X.openEx(id); };
   document.body.appendChild(b);
-};
-
-/* ---------- 8. 自测加分 ---------- */
-X.gain = function(k, rate){
-  var gain = rate >= 0.8 ? 2 : (rate >= 0.6 ? 1 : 0);
-  try{
-    if(gain){ for(var i=0;i<gain;i++) answer(k.id, true); }
-    else answer(k.id, false);
-  }catch(e){}
-  var r = X.P.p[k.id] || (X.P.p[k.id] = {n:0,last:0,ok:0,bad:0});
-  r.last = Date.now();
-  if(gain) r.ok++; else r.bad++;
-  X.save();
-  try{ X.refreshDock(); X.refreshBadge(); }catch(e){}
-  return gain;
-};
-
-/* ---------- 9. 评分：去重二元组 + 去虚词 ---------- */
-X.score = function(user, k){
-  var u = X.norm(user), ref = X.norm(k.a||'');
-  var ks = X.kw(k.id), hit = [], miss = [], rate = 0;
-  if(ks.length){
-    for(var i=0;i<ks.length;i++){
-      var nw = X.norm(ks[i]);
-      if(nw && u.indexOf(nw) >= 0) hit.push(ks[i]); else miss.push(ks[i]);
-    }
-    rate = hit.length / ks.length;
-  }else{
-    var stop = {};
-    '的了是在和与及或为对以等这那其之而于由从到把被将则也都很更就还只'.split('').forEach(function(c){ stop[c]=1; });
-    var bg = function(s){
-      var arr = [], seen = {}, out = [], i;
-      for(i=0;i<s.length-1;i++){
-        if(stop[s.charAt(i)] || stop[s.charAt(i+1)]) continue;
-        arr.push(s.substr(i,2));
-      }
-      for(i=0;i<arr.length;i++){ if(!seen[arr[i]]){ seen[arr[i]]=1; out.push(arr[i]); } }
-      return out;
-    };
-    var R = bg(ref), U = {};
-    bg(u).forEach(function(b){ U[b]=1; });
-    var h = 0;
-    for(var j=0;j<R.length;j++){ if(U[R[j]]) h++; }
-    rate = R.length ? h/R.length : 0;
-  }
-  return {rate:Math.min(1,Math.max(0,rate)), hit:hit, miss:miss, hasKw:!!ks.length};
 };
 
 /* ---------- 10. 今日台接上复习+新学 ---------- */
@@ -3815,9 +3472,10 @@ try{
   }
 }catch(e){}
 
-/* ---------- 12. 考试倒计时修正（不改原代码） ---------- */
+/* ---------- 12. 考试倒计时修正（初试：2026-12-19） ---------- */
+var EXAM_TS = new Date(2026, 11, 19, 0, 0, 0).getTime();
 X.daysLeft = function(){
-  return Math.max(0, Math.ceil((new Date(2025,11,19,0,0,0) - Date.now()) / 86400000));
+  return Math.max(0, Math.ceil((EXAM_TS - Date.now()) / 86400000));
 };
 X.fixDays = function(){
   var d = X.daysLeft();
@@ -4192,6 +3850,27 @@ function mergePlus(a, b){
   }else if(b.tasks && b.tasks.date && b.tasks.date > (a.tasks.date || '')){
     a.tasks = b.tasks;
   }
+  a.outline = Object.assign({}, a.outline || {});
+  Object.keys(b.outline || {}).forEach(function(k){
+    var x = a.outline[k], y = b.outline[k] || {};
+    if(!x){ a.outline[k] = y; return; }
+    x.best = Math.max(x.best||0, y.best||0);
+    if((y.last||0) > (x.last||0)){ x.last = y.last; x.hits = y.hits; x.total = y.total; }
+  });
+  a.flagged = Object.assign({}, a.flagged || {});
+  Object.keys(b.flagged || {}).forEach(function(k){
+    if(!a.flagged[k] || (b.flagged[k].t||0) > (a.flagged[k].t||0)) a.flagged[k] = b.flagged[k];
+  });
+  a.domino = Object.assign({}, a.domino || {});
+  Object.keys(b.domino || {}).forEach(function(k){
+    var x = a.domino[k], y = b.domino[k] || {};
+    if(!x){ a.domino[k] = y; return; }
+    x.score = Math.max(x.score||0, y.score||0);
+    x.last = Math.max(x.last||0, y.last||0);
+  });
+  if(b.gateDate && (!a.gateDate || b.gateDate > a.gateDate)) a.gateDate = b.gateDate;
+  if(a.strictLock === undefined && b.strictLock !== undefined) a.strictLock = b.strictLock;
+  if(b.gateSkipped) a.gateSkipped = Math.max(a.gateSkipped||0, b.gateSkipped||0);
   return a;
 }
 
@@ -4327,39 +4006,6 @@ console.log('[434] 手机适配 + 门帘 + 进度合并 已生效');
 })();
 </script>
 <!-- ================= 倒计时修正（贴最后） ================= -->
-<script>
-(function(){
-'use strict';
-/* 初试：2026-12-19 */
-var EXAM_TS = new Date(2026, 11, 19, 0, 0, 0).getTime();
-
-function daysLeft(){
-  return Math.max(0, Math.ceil((EXAM_TS - Date.now()) / 86400000));
-}
-function fixDays(){
-  var d = daysLeft();
-  var el = document.getElementById('dcount');
-  if(el) el.innerHTML = '距初试 <b>' + d + '</b> 天';
-
-  var ms = document.querySelectorAll('#view .muted');
-  for(var i = 0; i < ms.length; i++){
-    if(ms[i].textContent.indexOf('距初试') >= 0){
-      ms[i].textContent = ms[i].textContent.replace(/距初试\s*\d+\s*天/, '距初试 ' + d + ' 天');
-    }
-  }
-}
-
-var X = window.IMX434;
-if(X){
-  X.daysLeft = daysLeft;
-  X.fixDays = fixDays;
-}
-
-fixDays();
-setTimeout(fixDays, 300);
-setTimeout(fixDays, 1200);
-})();
-</script>
 <!-- ================= 云同步 · 自动拉取/合并/上传 ================= -->
 <script>
 (function(){
@@ -4433,6 +4079,27 @@ function mergePlus(a,b){
   }else if(b.tasks && b.tasks.date && b.tasks.date>(a.tasks.date||'')){
     a.tasks=b.tasks;
   }
+  a.outline = Object.assign({}, a.outline || {});
+  Object.keys(b.outline || {}).forEach(function(k){
+    var x = a.outline[k], y = b.outline[k] || {};
+    if(!x){ a.outline[k] = y; return; }
+    x.best = Math.max(x.best||0, y.best||0);
+    if((y.last||0) > (x.last||0)){ x.last = y.last; x.hits = y.hits; x.total = y.total; }
+  });
+  a.flagged = Object.assign({}, a.flagged || {});
+  Object.keys(b.flagged || {}).forEach(function(k){
+    if(!a.flagged[k] || (b.flagged[k].t||0) > (a.flagged[k].t||0)) a.flagged[k] = b.flagged[k];
+  });
+  a.domino = Object.assign({}, a.domino || {});
+  Object.keys(b.domino || {}).forEach(function(k){
+    var x = a.domino[k], y = b.domino[k] || {};
+    if(!x){ a.domino[k] = y; return; }
+    x.score = Math.max(x.score||0, y.score||0);
+    x.last = Math.max(x.last||0, y.last||0);
+  });
+  if(b.gateDate && (!a.gateDate || b.gateDate > a.gateDate)) a.gateDate = b.gateDate;
+  if(a.strictLock === undefined && b.strictLock !== undefined) a.strictLock = b.strictLock;
+  if(b.gateSkipped) a.gateSkipped = Math.max(a.gateSkipped||0, b.gateSkipped||0);
   return a;
 }
 function normalize(o){
@@ -4737,280 +4404,6 @@ console.log('[434] P0 第一批已入库：20 条，总数 ' + DATA.length);
 })();
 </script>
 <!-- ================= 评分/标红/例子/母子卡 ================= -->
-<!-- 贴在文件最末尾 -->
-<script>
-(function(){
-'use strict';
-var X = window.IMX434;
-if(!X || !X.C) return;
-if(X._score3) return; X._score3 = 1;
-
-/* ---------- 1. 必背术语表（出现在答案里就标红） ---------- */
-var TERMS = [
-'比较优势','绝对优势','机会成本','要素禀赋','要素价格均等化','里昂惕夫之谜','规模经济','产品生命周期',
-'产业内贸易','需求偏好相似','国家竞争优势','钻石模型','战略性贸易政策','幼稚产业保护','贸易条件','提供曲线',
-'相互需求','新新贸易理论','企业异质性','关税同盟','自由贸易区','关税配额','进口配额','配额租金','名义保护率',
-'有效保护率','倾销','反倾销','反补贴','保障措施','技术性贸易壁垒','绿色壁垒','贸易摩擦','知识产权','TRIPS',
-'337调查','贸易创造','贸易转移','最惠国待遇','国民待遇','普惠制','原产地规则','争端解决','区域经济一体化',
-'欧洲联盟','CPTPP','RCEP','一带一路','国际直接投资','外商直接投资','对外直接投资','绿地投资','跨国并购',
-'独资','合资','跨国公司','垄断优势','内部化','区位优势','OLI','折衷范式','国际生产折衷理论','转移定价',
-'避税港','返程投资','负面清单','小岛清','边际产业扩张','国际收支','经常账户','资本账户','金融账户','J曲线',
-'马歇尔-勒纳条件','弹性分析法','吸收分析法','货币分析法','国际储备','外汇储备','特别提款权','直接标价法',
-'间接标价法','即期汇率','远期汇率','升水','贴水','购买力平价','利率平价','套利','套汇','货币互换','外汇风险',
-'交易风险','折算风险','经济风险','远期结汇','外汇期货','外汇期权','金本位','布雷顿森林体系','牙买加体系',
-'特里芬难题','最优货币区','蒙代尔三角','米德冲突','欧洲货币市场','欧洲债券','国际债券','国际股票','金融衍生品',
-'国际金融危机','主权债务危机','金融创新','市场细分','目标市场','市场定位','产品标准化','产品差异化','渠道',
-'促销','供应链','牛鞭效应','准时制','外包','国际物流','国际会计','国际税收','国际财务管理','霍夫斯泰德',
-'文化维度','政治风险','法律环境','普通法系','大陆法系','商业伦理','PEST','关税'
-];
-
-function escRe(s){ return String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'); }
-function esc(s){
-  return String(s==null?'':s).replace(/[&<>"']/g,function(c){
-    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
-  });
-}
-function markTerms(text){
-  var s = esc(text);
-  var found = [];
-  for(var i=0;i<TERMS.length;i++){ if(String(text).indexOf(TERMS[i])>=0) found.push(TERMS[i]); }
-  found.sort(function(a,b){ return b.length-a.length; });
-  if(!found.length) return s;
-  var re = new RegExp('(' + found.map(escRe).join('|') + ')','g');
-  return s.replace(re,'<mark class="mx-term">$1</mark>');
-}
-function egHTML(id){
-  try{
-    var ex = X.findEx && X.findEx(id);
-    if(!ex) return '';
-    var h = '';
-    if(ex.eg) h += esc(ex.eg);
-    if(ex.sc) h += '<div style="color:#8a6a2f;margin-top:4px">场景：' + esc(ex.sc) + '</div>';
-    if(ex.own) h += '<div style="margin-top:4px">我的例子：' + esc(ex.own) + '</div>';
-    if(!h) return '';
-    return '<div class="mx-eg"><b>通俗例子</b>' + h + '</div>';
-  }catch(e){ return ''; }
-}
-
-/* ---------- 2. 母子卡数据（先做两张样板） ---------- */
-var SUB = {
-  t02: [
-    {short:'内容', q:'比较优势理论的内容（模型与结论）',
-     a:'①假定：2×2×2 模型，两国、两产品、一种要素，技术给定、完全竞争、要素不流动。\n②核心：即使一国两种产品都处于绝对劣势，只要劣势程度不同，仍可按“两优取重、两劣取轻”专业化生产并贸易。\n③依据：机会成本差异，一国应生产机会成本较低的产品。\n④结果：两国产量增加，通过交换双方都获益；贸易条件介于两国国内交换比例之间。'},
-    {short:'评价', q:'比较优势理论的评价与局限',
-     a:'①理论意义：奠定国际贸易理论基石，解释了绝对优势无法解释的贸易基础。\n②局限：假设过严（完全竞争、要素不流动、技术不变、无运输成本、规模报酬不变）；是静态分析，忽略经济增长与技术变化；未解释产业内贸易；对贸易利益分配分析不足。\n③发展：H-O 理论、规模经济理论、产品生命周期理论等对其修正与扩展。'}
-  ],
-  t16: [
-    {short:'海关税则', q:'海关税则',
-     a:'海关税则是一国对进出口商品计征关税的规章和对应税、免税商品系统分类的目录表。\n内容：税号、商品名称、计税单位、税率。\n分类：单式税则（一个税号一个税率）与复式税则（一个税号多个税率，如最惠国税率、协定税率、普通税率）。\n作用：体现关税政策、便于海关征管、提供贸易统计口径。'},
-    {short:'从量税', q:'从量税',
-     a:'从量税是按商品的重量、数量、容量、长度、面积等计量单位为标准征收的关税。\n计算：税额＝商品数量×单位税额。\n优点：征管简便、不受价格波动影响、对低报价格有抑制作用。\n缺点：税负与价格脱节，价格上涨时保护作用下降；对高价值商品保护不足。\n与从价税比较：从价税按价格比例征收，税负随价格上升而增加。'}
-  ]
-};
-var MXSUB = {};
-
-function subOf(k){
-  var arr = SUB[k.id];
-  if(!arr) return null;
-  var i = MXSUB[k.id];
-  if(i == null) i = 0;
-  if(i < 0) return null;
-  return arr[i] || null;
-}
-function currentCard(){
-  try{ return DATA.find(function(x){ return x.id === UI.queue[UI.qi]; }); }catch(e){ return null; }
-}
-
-/* ---------- 3. 卡片：标红 + 例子 + 母子卡切换 ---------- */
-function decorate(){
-  var k = currentCard();
-  if(!k) return;
-  var qEl = document.querySelector('#fc .q');
-  var old = document.querySelector('#fc .mx-subs');
-  if(old) old.remove();
-
-  var sel = subOf(k);
-  if(qEl){
-    qEl.textContent = sel ? sel.q : k.q;
-    if(SUB[k.id]){
-      var wrap = document.createElement('div');
-      wrap.className = 'mx-subs';
-      SUB[k.id].forEach(function(s,i){
-        var b = document.createElement('button');
-        b.type = 'button';
-        b.textContent = (i+1) + ' ' + s.short;
-        if((MXSUB[k.id] == null ? 0 : MXSUB[k.id]) === i) b.className = 'on';
-        b.onclick = function(e){
-          e.stopPropagation();
-          MXSUB[k.id] = i;
-          UI.flipped = false;
-          decorate();
-        };
-        wrap.appendChild(b);
-      });
-      var fb = document.createElement('button');
-      fb.type = 'button'; fb.textContent = '完整原文';
-      fb.onclick = function(e){ e.stopPropagation(); MXSUB[k.id] = -1; UI.flipped = false; decorate(); };
-      wrap.appendChild(fb);
-      if(qEl.parentNode) qEl.parentNode.insertBefore(wrap, qEl.nextSibling);
-    }
-  }
-
-  var a = document.getElementById('ans');
-  if(!a) return;
-  if(UI.flipped){
-    var text = sel ? sel.a : k.a;
-    a.innerHTML = markTerms(text) +
-      '<div class="mx-legend">红色为必背术语</div>' + egHTML(k.id);
-  }else{
-    a.textContent = '（点击卡片或按空格查看答案）';
-  }
-}
-
-var oldRenderCard = window.renderCard;
-if(typeof oldRenderCard === 'function'){
-  window.renderCard = function(v){
-    var r = oldRenderCard.apply(this, arguments);
-    setTimeout(decorate, 0);
-    return r;
-  };
-}
-var oldFlip = window.flip;
-if(typeof oldFlip === 'function'){
-  window.flip = function(){
-    var r = oldFlip.apply(this, arguments);
-    setTimeout(decorate, 0);
-    return r;
-  };
-}
-var oldRenderDetail = window.renderDetail;
-if(typeof oldRenderDetail === 'function'){
-  window.renderDetail = function(v, k){
-    var r = oldRenderDetail.apply(this, arguments);
-    try{
-      var box = v.querySelector('.bodytext');
-      if(box) box.innerHTML = markTerms(k.a) + '<div class="mx-legend">红色为必背术语</div>' + egHTML(k.id);
-    }catch(e){}
-    return r;
-  };
-}
-
-/* ---------- 4. 按点给分 ---------- */
-var STOP = {};
-'的了是在和与及或为对以等这那其之而于由从到把被将则也都很更就还只我们你他它'.split('').forEach(function(c){ STOP[c] = 1; });
-
-function bgSet(s){
-  var seen = {}, out = [];
-  for(var i=0;i<s.length-1;i++){
-    if(STOP[s.charAt(i)] || STOP[s.charAt(i+1)]) continue;
-    var b = s.substr(i,2);
-    if(!seen[b]){ seen[b] = 1; out.push(b); }
-  }
-  return out;
-}
-function splitPoints(a){
-  return String(a||'').replace(/\r/g,'')
-    .split(/\n+|(?=[①②③④⑤⑥⑦⑧⑨])|；|;/)
-    .map(function(s){ return s.replace(/^[①②③④⑤⑥⑦⑧⑨]\s*/,'').trim(); })
-    .filter(function(s){ return s.length >= 6; });
-}
-function cardTerms(k){
-  var a = String(k.a||''), out = [];
-  for(var i=0;i<TERMS.length;i++){ if(a.indexOf(TERMS[i])>=0) out.push(TERMS[i]); }
-  return out;
-}
-
-X.score = function(user, k){
-  var u = X.norm(String(user||''));
-  var terms = cardTerms(k);
-  if(u.length < 8){
-    return {rate:0, hit:[], miss:terms, hasKw:!!terms.length, points:[]};
-  }
-  var pts = splitPoints(k.a), U = bgSet(u), hitPts = 0, details = [];
-  pts.forEach(function(p){
-    var R = bgSet(p), h = 0;
-    for(var i=0;i<R.length;i++){ if(U.indexOf(R[i]) >= 0) h++; }
-    var cov = R.length ? h / R.length : 0;
-    var ok = cov >= 0.42;
-    if(ok) hitPts++;
-    details.push({text:p.slice(0,50), ok:ok, cov:cov});
-  });
-  var pointRate = pts.length ? hitPts / pts.length : 0;
-
-  var th = [], tm = [];
-  terms.forEach(function(t){
-    if(u.indexOf(X.norm(t)) >= 0) th.push(t); else tm.push(t);
-  });
-  var termRate = terms.length ? th.length / terms.length : pointRate;
-  var rate = 0.6 * pointRate + 0.4 * termRate;
-
-  if(u.length < 20) rate = Math.min(rate, 0.35);
-  return {
-    rate: Math.min(1, Math.max(0, rate)),
-    hit: th, miss: tm, hasKw: !!terms.length,
-    points: details, pointRate: pointRate, termRate: termRate
-  };
-};
-
-/* 70% 以上 +2，50% 以上 +1 */
-X.gain = function(k, rate){
-  var gain = rate >= 0.7 ? 2 : (rate >= 0.5 ? 1 : 0);
-  try{
-    if(gain){ for(var i=0;i<gain;i++) answer(k.id, true); }
-    else answer(k.id, false);
-  }catch(e){}
-  var r = X.P.p[k.id] || (X.P.p[k.id] = {n:0,last:0,ok:0,bad:0});
-  r.last = Date.now();
-  if(gain) r.ok++; else r.bad++;
-  X.save();
-  try{ X.refreshDock(); X.refreshBadge(); }catch(e){}
-  return gain;
-};
-
-/* 结果页：标准表述也标红 */
-var oldFb = X.renderFb;
-if(typeof oldFb === 'function'){
-  X.renderFb = function(gain, r){
-    var res = oldFb.apply(this, arguments);
-    try{
-      var k = X.T.qs[X.T.i].kp;
-      var p = document.querySelector('.imx-ref p');
-      if(p) p.innerHTML = markTerms(k.a);
-    }catch(e){}
-    return res;
-  };
-}
-
-/* 提示文案同步成 70/50 */
-var oldQ = X.renderQ;
-if(typeof oldQ === 'function'){
-  X.renderQ = function(){
-    var res = oldQ.apply(this, arguments);
-    try{
-      var h = document.querySelector('.imx-hint');
-      if(h) h.textContent = '按点给分：必背术语命中 + 答案要点覆盖，≥70% 熟练度 +2，≥50% +1。';
-    }catch(e){}
-    return res;
-  };
-}
-
-/* ---------- 5. 样式 ---------- */
-var st = document.createElement('style');
-st.id = 'mxStyle';
-st.textContent = `
-.mx-term{background:#fff0f0;color:#c81e1e;font-weight:600;padding:0 2px;border-radius:3px}
-.mx-legend{margin-top:8px;font-size:11px;color:#a8b2c6}
-.mx-eg{margin-top:12px;padding:10px 12px;border:1px solid #ffe6c7;background:#fffaf1;border-radius:10px;font-size:13px;line-height:1.8;color:#5c4620}
-.mx-eg b{display:block;font-size:11px;color:#c07a10;margin-bottom:4px;letter-spacing:.05em}
-.mx-subs{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 2px}
-.mx-subs button{border:1px solid #dfe6f3;background:#fff;color:#5a6a86;border-radius:20px;padding:5px 10px;font-size:11.5px;line-height:1.2}
-.mx-subs button.on{background:#3665f3;border-color:#3665f3;color:#fff}
-`;
-document.head.appendChild(st);
-
-console.log('[434] 评分/标红/例子/母子卡 已生效');
-})();
-</script>
 <!-- ================= P1 补库 · 16 张 ================= -->
 <!-- 贴在文件最末尾 -->
 <script>
@@ -5109,15 +4502,15 @@ console.log('[434] P1 已入库：16 条，总数 ' + DATA.length);
 })();
 </script>
 <!-- ================= 母子卡引擎 v2 + 9 张拆分 ================= -->
-<!-- 贴在文件最末尾 -->
+<!-- ================= 术语标红 + 母子卡 + 统一评分引擎（已整合） ================= -->
 <script>
 (function(){
 'use strict';
 var X = window.IMX434;
-if(!X) return;
-if(X._sub2) return; X._sub2 = 1;
+if(!X || !X.C) return;
+if(X._score3) return; X._score3 = 1; X._sub2 = 1;
 
-/* ---------- 术语表（与上一版一致） ---------- */
+/* ---------- 1. 必背术语表（出现在答案里就标红） ---------- */
 var TERMS = [
 '比较优势','绝对优势','机会成本','要素禀赋','要素价格均等化','里昂惕夫之谜','规模经济','产品生命周期',
 '产业内贸易','需求偏好相似','国家竞争优势','钻石模型','战略性贸易政策','幼稚产业保护','贸易条件','提供曲线',
@@ -5162,8 +4555,12 @@ function egHTML(id){
     return '<div class="mx-eg"><b>通俗例子</b>' + h + '</div>';
   }catch(e){ return ''; }
 }
+function currentCard(){
+  try{ return DATA.find(function(x){ return x.id === UI.queue[UI.qi]; }); }catch(e){ return null; }
+}
+X.currentCard = currentCard;
 
-/* ---------- 全部母子卡 ---------- */
+/* ---------- 2. 全部母子卡（11 张，共享给子卡入库模块） ---------- */
 var SUBS = {
   t02: [
     {short:'内容', q:'比较优势理论的内容（模型与结论）',
@@ -5250,12 +4647,9 @@ var SUBS = {
      a:'①股权：独资 100%，合作非股权；\n②控制：独资最强，合作较弱；\n③风险：独资自担，合作共担；\n④适用：独资适合技术密集、控制要求高；合作适合资源/工程类、政策限制多。'}
   ]
 };
-
+X.SUBS = SUBS;
 var SEL = {};
 
-function currentCard(){
-  try{ return DATA.find(function(x){ return x.id === UI.queue[UI.qi]; }); }catch(e){ return null; }
-}
 function selOf(k){
   var arr = SUBS[k.id];
   if(!arr) return null;
@@ -5264,7 +4658,8 @@ function selOf(k){
   return arr[i] || null;
 }
 
-function decorate2(){
+/* ---------- 3. 卡片：标红 + 例子 + 母子卡切换（单层装饰） ---------- */
+function decorate(){
   var k = currentCard();
   if(!k) return;
 
@@ -5287,7 +4682,7 @@ function decorate2(){
           e.stopPropagation();
           SEL[k.id] = i;
           UI.flipped = false;
-          decorate2();
+          decorate();
         };
         wrap.appendChild(b);
       });
@@ -5298,7 +4693,7 @@ function decorate2(){
         e.stopPropagation();
         SEL[k.id] = -1;
         UI.flipped = false;
-        decorate2();
+        decorate();
       };
       wrap.appendChild(fb);
       if(qEl.parentNode) qEl.parentNode.insertBefore(wrap, qEl.nextSibling);
@@ -5315,12 +4710,11 @@ function decorate2(){
   }
 }
 
-/* 包在旧装饰之后执行，后者先画，前者覆盖 */
 var rc = window.renderCard;
 if(typeof rc === 'function'){
   window.renderCard = function(v){
     var r = rc.apply(this, arguments);
-    setTimeout(decorate2, 0);
+    setTimeout(decorate, 0);
     return r;
   };
 }
@@ -5328,12 +4722,160 @@ var fl = window.flip;
 if(typeof fl === 'function'){
   window.flip = function(){
     var r = fl.apply(this, arguments);
-    setTimeout(decorate2, 0);
+    setTimeout(decorate, 0);
+    return r;
+  };
+}
+var oldRenderDetail = window.renderDetail;
+if(typeof oldRenderDetail === 'function'){
+  window.renderDetail = function(v, k){
+    var r = oldRenderDetail.apply(this, arguments);
+    try{
+      var box = v.querySelector('.bodytext');
+      if(box) box.innerHTML = markTerms(k.a) + '<div class="mx-legend">红色为必背术语</div>' + egHTML(k.id);
+    }catch(e){}
     return r;
   };
 }
 
-console.log('[434] 母子卡引擎 v2：共 ' + Object.keys(SUBS).length + ' 张');
+/* ---------- 4. 统一评分引擎（按点给分 + 计算题数值/公式判分 + 捕获作答） ---------- */
+var STOP = {};
+'的了是在和与及或为对以等这那其之而于由从到把被将则也都很更就还只我们你他它'.split('').forEach(function(c){ STOP[c] = 1; });
+
+function bgSet(s){
+  var seen = {}, out = [];
+  for(var i=0;i<s.length-1;i++){
+    if(STOP[s.charAt(i)] || STOP[s.charAt(i+1)]) continue;
+    var b = s.substr(i,2);
+    if(!seen[b]){ seen[b] = 1; out.push(b); }
+  }
+  return out;
+}
+function splitPoints(a){
+  return String(a||'').replace(/\r/g,'')
+    .split(/\n+|(?=[①②③④⑤⑥⑦⑧⑨])|；|;/)
+    .map(function(s){ return s.replace(/^[①②③④⑤⑥⑦⑧⑨]\s*/,'').trim(); })
+    .filter(function(s){ return s.length >= 6; });
+}
+function cardTerms(k){
+  var a = String(k.a||''), out = [];
+  for(var i=0;i<TERMS.length;i++){ if(a.indexOf(TERMS[i])>=0) out.push(TERMS[i]); }
+  return out;
+}
+function nums(s){
+  var m = String(s || '').match(/-?\d+(?:\.\d+)?/g) || [];
+  var out = [];
+  for(var i=0;i<m.length;i++){
+    var n = parseFloat(m[i]);
+    if(isNaN(n)) continue;
+    if(n >= 1900 && n <= 2100) continue;
+    out.push(n);
+  }
+  return out;
+}
+function calcScore(user, k){
+  var ref = nums(k.a || ''), usr = nums(user || '');
+  if(!ref.length) return null;
+  var hit = [], miss = [];
+  ref.forEach(function(n){
+    var ok = false;
+    for(var i=0;i<usr.length;i++){
+      var tol = Math.max(0.01, Math.abs(n) * 0.01);
+      if(Math.abs(usr[i] - n) <= tol){ ok = true; break; }
+    }
+    if(ok) hit.push(String(n)); else miss.push(String(n));
+  });
+  var tokens = ['=', '÷', '×', '%', '/'], f = 0;
+  tokens.forEach(function(t){ if(String(user).indexOf(t) >= 0) f++; });
+  var formulaRate = f / tokens.length;
+  var numericRate = hit.length / ref.length;
+  var rate = 0.6 * numericRate + 0.4 * formulaRate;
+  if(String(user).replace(/\s/g,'').length < 6) rate = 0;
+  return {
+    rate: Math.min(1, Math.max(0, rate)),
+    hit: hit, miss: miss, hasKw: true,
+    calc: true, numericRate: numericRate, formulaRate: formulaRate
+  };
+}
+
+X._lastAns = null;
+X.score = function(user, k){
+  X._lastAns = {k:k, user:String(user||'')};
+  if(k && (k.ty === '计算' || k.ty0 === '计算')){
+    var cr = calcScore(user, k);
+    if(cr) return cr;
+  }
+  var u = X.norm(String(user||''));
+  var terms = cardTerms(k);
+  if(u.length < 8){
+    return {rate:0, hit:[], miss:terms, hasKw:!!terms.length, points:[]};
+  }
+  var pts = splitPoints(k.a), U = bgSet(u), hitPts = 0, details = [];
+  pts.forEach(function(p){
+    var R = bgSet(p), h = 0;
+    for(var i=0;i<R.length;i++){ if(U.indexOf(R[i]) >= 0) h++; }
+    var cov = R.length ? h / R.length : 0;
+    var ok = cov >= 0.42;
+    if(ok) hitPts++;
+    details.push({text:p.slice(0,50), ok:ok, cov:cov});
+  });
+  var pointRate = pts.length ? hitPts / pts.length : 0;
+
+  var th = [], tm = [];
+  terms.forEach(function(t){
+    if(u.indexOf(X.norm(t)) >= 0) th.push(t); else tm.push(t);
+  });
+  var termRate = terms.length ? th.length / terms.length : pointRate;
+  var rate = 0.6 * pointRate + 0.4 * termRate;
+
+  if(u.length < 20) rate = Math.min(rate, 0.35);
+  return {
+    rate: Math.min(1, Math.max(0, rate)),
+    hit: th, miss: tm, hasKw: !!terms.length,
+    points: details, pointRate: pointRate, termRate: termRate
+  };
+};
+
+/* 70% 以上 +2，50% 以上 +1；每天每卡只加一次熟练度，达标记 pass，子卡同步汇总母卡 */
+X.gain = function(k, rate){
+  var p = X.daily(), g = 0;
+  if(!p.gain[k.id]){
+    g = rate >= 0.7 ? 2 : (rate >= 0.5 ? 1 : 0);
+    try{
+      if(g){ for(var i=0;i<g;i++) answer(k.id, true); }
+      else answer(k.id, false);
+    }catch(e){}
+    var r = X.P.p[k.id] || (X.P.p[k.id] = {n:0,last:0,ok:0,bad:0});
+    r.last = Date.now();
+    if(g) r.ok++; else r.bad++;
+    X.save();
+    p.gain[k.id] = 1;
+  }
+  if(rate >= 0.7) p.pass[k.id] = 1;
+  X.saveDaily(p);
+  if(k && k.parent && typeof X._updateParent === 'function') X._updateParent(k.parent);
+  try{ X.refreshDock(); X.refreshBadge(); }catch(e){}
+  if(p.pass[k.id]){
+    try{ if(typeof route === 'function' && UI.tab === 'today') route('today'); }catch(e){}
+  }
+  return g;
+};
+
+/* ---------- 5. 样式 ---------- */
+var st = document.createElement('style');
+st.id = 'mxStyle';
+st.textContent = `
+.mx-term{background:#fff0f0;color:#c81e1e;font-weight:600;padding:0 2px;border-radius:3px}
+.mx-legend{margin-top:8px;font-size:11px;color:#a8b2c6}
+.mx-eg{margin-top:12px;padding:10px 12px;border:1px solid #ffe6c7;background:#fffaf1;border-radius:10px;font-size:13px;line-height:1.8;color:#5c4620}
+.mx-eg b{display:block;font-size:11px;color:#c07a10;margin-bottom:4px;letter-spacing:.05em}
+.mx-subs{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 2px}
+.mx-subs button{border:1px solid #dfe6f3;background:#fff;color:#5a6a86;border-radius:20px;padding:5px 10px;font-size:11.5px;line-height:1.2}
+.mx-subs button.on{background:#3665f3;border-color:#3665f3;color:#fff}
+`;
+document.head.appendChild(st);
+
+console.log('[434] 评分/标红/例子/母子卡（已整合）：共 ' + Object.keys(SUBS).length + ' 张母子卡');
 })();
 </script>
 <!-- ================= 自测题型选择 v2 ================= -->
@@ -5730,23 +5272,118 @@ console.log('[434] 自测题型 v2 已生效');
 })();
 </script>
 <!-- ================= AI 助教（DeepSeek / OpenAI 兼容） ================= -->
-<!-- 贴在文件最末尾 -->
+<!-- ================= AI 助教全家桶（整合：主面板 + 严厉模式 + 精批 + 周报错因 + 格式修复） ================= -->
 <script>
 (function(){
 'use strict';
 var X = window.IMX434;
 if(!X) return;
-if(X._ai) return; X._ai = 1;
+if(X._ai) return;
+X._ai = 1; X._strict = 1; X._fixA = 1; X._aiPro = 1; X._aiFix2 = 1;
 
 var CFGKEY = 'imx434_ai_cfg';
 var CALLKEY = 'imx434_ai_calls';
 var SYNCKEY = 'imx434_sync_cfg';
+var STRICTKEY = 'imx434_strict';
+
+var STRICT =
+'【严厉模式】你是严厉的考研教练。学生没完成任务、拖延、找借口或答得差时，直接批评，指出偷懒和逃避，语气强硬，不要安慰、不要客套、不要“加油”这类空话。' +
+'只批评行为和结果，不做人身侮辱。每次批评之后，必须给一个立刻能执行的具体动作。' +
+'如果今日已完成 < 今日到期复习 + 今日新学，先严厉指出未完成，完成率低于 50% 要更重；如果一题没做，直接点明这是在逃避。' +
+'批改时：低于 50 分指出基础不牢、必须重背；低于 30 分指出这个水平上考场就是送分。';
 
 function loadCfg(){
   try{ return JSON.parse(localStorage.getItem(CFGKEY) || '{}') || {}; }catch(e){ return {}; }
 }
 function saveCfg(c){ try{ localStorage.setItem(CFGKEY, JSON.stringify(c)); }catch(e){} }
+var load = loadCfg, save = saveCfg;
 
+/* ---------- 1. 迁移过期模型名 ---------- */
+(function migrate(){
+  var c = loadCfg(), changed = false;
+  if(!c.base){ c.base = 'https://api.deepseek.com/v1'; changed = true; }
+  if(!c.model || c.model === 'deepseek-chat' || c.model === 'deepseek-reasoner'){
+    c.model = 'deepseek-v4-pro';
+    changed = true;
+  }
+  if(changed) saveCfg(c);
+})();
+
+/* ---------- 2. 统一 fetch 拦截（严厉模式 + max_tokens 兜底 + 响应清洗与原始日志） ---------- */
+function normContent(msg){
+  if(!msg) return '';
+  var c = msg.content;
+  if(Array.isArray(c)){
+    c = c.map(function(p){ return (p && (p.text || p.content)) || ''; }).join('');
+  }
+  c = String(c == null ? '' : c);
+  var r = String(msg.reasoning_content || '');
+  if(!c.trim() && r) c = r;
+  c = c.replace(/```json/gi, '').replace(/```/g, '').trim();
+  if(c.indexOf('{') < 0 && c.indexOf('[') < 0 && r){
+    c = r.replace(/```json/gi, '').replace(/```/g, '').trim();
+  }
+  return c;
+}
+
+var rawFetch = window.fetch;
+if(typeof rawFetch === 'function' && !rawFetch.__imxAI){
+  window.fetch = async function(input, init){
+    var url = typeof input === 'string' ? input : ((input && input.url) || '');
+    var isChat = url.indexOf('/chat/completions') >= 0;
+
+    if(isChat && init && typeof init.body === 'string'){
+      try{
+        var b = JSON.parse(init.body);
+        if(localStorage.getItem(STRICTKEY) !== 'off' && b && b.messages && b.messages.length){
+          var hasSys = false;
+          b.messages = b.messages.map(function(m){
+            if(m && m.role === 'system'){
+              hasSys = true;
+              return {role:'system', content: m.content + '\n' + STRICT};
+            }
+            return m;
+          });
+          if(!hasSys) b.messages.unshift({role:'system', content:STRICT});
+        }
+        if(b && (!b.max_tokens || b.max_tokens < 3000)) b.max_tokens = 4000;
+        init = Object.assign({}, init, {body: JSON.stringify(b)});
+      }catch(e){}
+    }
+
+    var res = await rawFetch.call(this, input, init);
+    if(!isChat || !res || !res.ok) return res;
+
+    try{
+      var clone = res.clone();
+      var j = await clone.json();
+      var msg = j && j.choices && j.choices[0] && j.choices[0].message;
+      if(msg){
+        var c = normContent(msg);
+        msg.content = c;
+        j._imx_content = c;
+        try{
+          localStorage.setItem('imx434_ai_last', JSON.stringify({
+            t: Date.now(),
+            model: j.model || '',
+            finish: (j.choices[0].finish_reason || ''),
+            content: c
+          }));
+        }catch(e){}
+        try{ console.log('[434][AI raw]', c); }catch(e){}
+      }
+      return new Response(JSON.stringify(j), {
+        status: 200,
+        headers: {'Content-Type': 'application/json'}
+      });
+    }catch(e){
+      return res;
+    }
+  };
+  window.fetch.__imxAI = 1;
+}
+
+/* ---------- 3. ai.json 私有仓库同步 ---------- */
 function b64enc(str){
   var bytes = new TextEncoder().encode(str), bin = '';
   for(var i=0;i<bytes.length;i++) bin += String.fromCharCode(bytes[i]);
@@ -5761,8 +5398,6 @@ function b64dec(s){
 function syncCfg(){
   try{ return JSON.parse(localStorage.getItem(SYNCKEY) || '{}') || {}; }catch(e){ return {}; }
 }
-
-/* ---------- ai.json 跟随私有仓库同步 ---------- */
 async function pullAI(){
   if(localStorage.getItem(CFGKEY)) return;
   var s = syncCfg();
@@ -5790,7 +5425,7 @@ async function pushAI(){
   }catch(e){}
 }
 
-/* ---------- 调用 ---------- */
+/* ---------- 4. 统一调用接口 ---------- */
 function todayCount(){
   try{
     var o = JSON.parse(localStorage.getItem(CALLKEY) || '{}');
@@ -5806,7 +5441,13 @@ function addCount(){
     localStorage.setItem(CALLKEY, JSON.stringify(o));
   }catch(e){}
 }
-async function chat(messages, maxTokens){
+function parseJSON(s){
+  try{ return JSON.parse(s); }catch(e){}
+  var m = String(s).match(/\{[\s\S]*\}|\[[\s\S]*\]/);
+  if(m){ try{ return JSON.parse(m[0]); }catch(e){} }
+  throw new Error('AI 返回格式看不懂');
+}
+async function chat(messages, maxTokens, timeoutMs){
   var c = loadCfg();
   if(!c.key) throw new Error('还没填 API Key');
   if(todayCount() >= (c.limit || 60)) throw new Error('今天调用次数到上限了（可在设置里改）');
@@ -5815,13 +5456,13 @@ async function chat(messages, maxTokens){
   var url = /\/chat\/completions$/.test(base) ? base : base + '/chat/completions';
 
   var ctrl = new AbortController();
-  var timer = setTimeout(function(){ ctrl.abort(); }, 60000);
+  var timer = setTimeout(function(){ ctrl.abort(); }, timeoutMs || 120000);
   try{
     var r = await fetch(url, {
       method:'POST',
       headers:{'Content-Type':'application/json','Authorization':'Bearer ' + c.key},
       body: JSON.stringify({
-        model: c.model || 'deepseek-chat',
+        model: c.model || 'deepseek-v4-pro',
         messages: messages,
         temperature: 0.3,
         max_tokens: maxTokens || 800,
@@ -5832,63 +5473,128 @@ async function chat(messages, maxTokens){
     clearTimeout(timer);
     if(!r.ok){
       var t = await r.text();
-      throw new Error('API ' + r.status + '：' + String(t).slice(0,140));
+      throw new Error('API ' + r.status + '：' + String(t).slice(0,160));
     }
     var j = await r.json();
     addCount();
-    return j.choices[0].message.content;
+    var msg = j.choices && j.choices[0] && j.choices[0].message;
+    return msg ? (msg.content || msg.reasoning_content || '') : '';
   }catch(e){
     clearTimeout(timer);
-    if(e.name === 'AbortError') throw new Error('请求超时');
+    if(e.name === 'AbortError') throw new Error('请求超时（强模型可能较慢，稍后再试）');
     if(e instanceof TypeError) throw new Error('直连失败：多半是浏览器跨域限制，需要填代理地址');
     throw e;
   }
 }
-function parseJSON(s){
-  try{ return JSON.parse(s); }catch(e){}
-  var m = String(s).match(/\{[\s\S]*\}|\[[\s\S]*\]/);
-  if(m){ try{ return JSON.parse(m[0]); }catch(e){} }
-  throw new Error('AI 返回格式看不懂');
-}
 
-/* ---------- 当前卡片 ---------- */
-function currentCard(){
-  try{ return DATA.find(function(x){ return x.id === UI.queue[UI.qi]; }); }catch(e){ return null; }
-}
-
-/* ---------- 弹窗外壳 ---------- */
+X.ai = { chat: chat, parseJSON: parseJSON, load: loadCfg, save: saveCfg };
+function currentCard(){ return X.currentCard ? X.currentCard() : null; }
 function panel(html){
   X.openShell('wide');
   X._panelKind = 'ai';
   document.getElementById('imxPanel').innerHTML = html;
 }
 
-/* ---------- 主菜单 ---------- */
+/* ---------- 5. 统一 AI 主菜单（一次渲染完毕，无多层补丁） ---------- */
 X.openAI = function(){
   var c = loadCfg();
   var has = !!c.key;
+  var curModel = c.model || 'deepseek-v4-pro';
   var h = '<div class="imx-h"><div><b>AI 助教</b><div class="imx-sub">'
-    + (has ? ('已配置 · ' + (c.model||'deepseek-chat')) : '还没配置 API')
+    + (has ? ('已配置 · ' + X.esc(curModel)) : '还没配置 API')
     + '</div></div><button class="imx-x" data-x="1">×</button></div>';
   h += '<div class="imx-body">';
-  h += '<button class="imx-btn" data-act="grade" style="width:100%;margin-bottom:8px">批改当前这张卡</button>';
   h += '<button class="imx-btn" data-act="gen" style="width:100%;margin-bottom:8px">对当前卡出 3 道变式题</button>';
   h += '<button class="imx-btn" data-act="summary" style="width:100%;margin-bottom:8px">生成今日总结</button>';
   h += '<button class="imx-btn ghost" data-act="settings" style="width:100%">AI 设置</button>';
+  h += '<div id="aiModelRow" style="margin-top:10px"><div class="ai-lb" style="margin-top:0">模型</div>'
+    + '<div style="display:flex;gap:6px">'
+    + '<select id="aiModelSel" class="ai-in" style="flex:1;height:40px">'
+    + '<option value="deepseek-v4-pro">DeepSeek V4 Pro（强，推荐）</option>'
+    + '<option value="deepseek-flash">DeepSeek V4.1 Flash（快）</option>'
+    + '</select>'
+    + '<button class="imx-btn ghost" id="aiModelRefresh" style="flex:none;padding:0 10px;font-size:12px">刷新</button>'
+    + '</div></div>';
   h += '<div class="imx-tip" style="margin-top:10px">只在你点按钮时调用；每次只发当前题目、答案和你的作答，不发整个题库。</div>';
+  h += '<label class="ai-ck" style="margin-top:14px"><input type="checkbox" id="imxStrict"> 严厉模式（完不成任务会被直接批评）</label>';
+  h += '<div style="display:flex;gap:8px;margin-top:8px">'
+    + '<button class="imx-btn ghost" id="aiWeek" style="flex:1">本周周报</button>'
+    + '<button class="imx-btn ghost" id="aiDiag" style="flex:1">错因诊断</button></div>';
+  h += '<button class="imx-btn ghost" id="aiLastBtn" style="width:100%;margin-top:8px">查看上次 AI 原始返回</button>';
   h += '</div>';
   panel(h);
+
   document.querySelector('#imxPanel [data-x]').onclick = X.close;
   var acts = document.querySelectorAll('#imxPanel [data-act]');
   for(var i=0;i<acts.length;i++){
     acts[i].onclick = function(){
       var a = this.getAttribute('data-act');
       if(a === 'settings') aiSettings();
-      else if(a === 'grade') aiGrade();
       else if(a === 'gen') aiGen();
       else if(a === 'summary') aiSummary();
     };
   }
+
+  var sel = document.getElementById('aiModelSel');
+  var known = ['deepseek-v4-pro','deepseek-flash'];
+  if(known.indexOf(curModel) < 0 && curModel){
+    var opt = document.createElement('option');
+    opt.value = curModel; opt.textContent = curModel;
+    sel.appendChild(opt);
+  }
+  sel.value = curModel;
+  sel.onchange = function(){
+    var nc = loadCfg(); nc.model = this.value; saveCfg(nc);
+    X.toast('已切换模型：' + this.value);
+  };
+  document.getElementById('aiModelRefresh').onclick = async function(){
+    var btn = this; btn.disabled = true; btn.textContent = '…';
+    try{
+      var cc = loadCfg();
+      var base = (cc.proxy || cc.base || 'https://api.deepseek.com/v1').replace(/\/+$/,'');
+      var url = /\/models$/.test(base) ? base : base + '/models';
+      var r = await fetch(url, {headers:{'Authorization':'Bearer ' + cc.key}});
+      if(!r.ok) throw new Error('HTTP ' + r.status);
+      var j = await r.json();
+      var ids = (j.data || []).map(function(m){ return m.id; }).filter(Boolean);
+      if(!ids.length) throw new Error('没有返回模型');
+      var keep = sel.value;
+      sel.innerHTML = '';
+      ids.forEach(function(id){
+        var o = document.createElement('option');
+        o.value = id; o.textContent = id;
+        sel.appendChild(o);
+      });
+      sel.value = ids.indexOf(keep) >= 0 ? keep : ids[0];
+      var nc = loadCfg(); nc.model = sel.value; saveCfg(nc);
+      X.toast('已找到 ' + ids.length + ' 个模型');
+    }catch(e){
+      X.toast('拉取失败：' + e.message);
+    }
+    btn.disabled = false; btn.textContent = '刷新';
+  };
+
+  var cb = document.getElementById('imxStrict');
+  cb.checked = localStorage.getItem(STRICTKEY) !== 'off';
+  cb.onchange = function(){
+    localStorage.setItem(STRICTKEY, cb.checked ? 'on' : 'off');
+    X.toast(cb.checked ? '严厉模式已开启' : '严厉模式已关闭');
+  };
+
+  document.getElementById('aiWeek').onclick = function(){ report('week'); };
+  document.getElementById('aiDiag').onclick = function(){ report('diag'); };
+  document.getElementById('aiLastBtn').onclick = function(){
+    var raw = '';
+    try{ raw = JSON.parse(localStorage.getItem('imx434_ai_last') || '{}').content || ''; }catch(e){}
+    X.openShell('wide');
+    var p = document.getElementById('imxPanel');
+    p.innerHTML = '<div class="imx-h"><b>上次 AI 原始返回</b><button class="imx-x" data-x="1">×</button></div>'
+      + '<div class="imx-body"><div class="imx-ref"><p style="white-space:pre-wrap;font-size:12px">'
+      + X.esc(raw || '还没有记录') + '</p></div>'
+      + '<div class="imx-row"><button class="imx-btn ghost" data-back="1">返回 AI</button></div></div>';
+    p.querySelector('[data-x]').onclick = X.close;
+    p.querySelector('[data-back]').onclick = X.openAI;
+  };
 };
 
 /* ---------- 设置 ---------- */
@@ -5940,58 +5646,6 @@ function aiSettings(){
       msg.textContent = '连接成功：' + r.trim();
     }catch(e){
       msg.textContent = '失败：' + e.message;
-    }
-  };
-}
-
-/* ---------- 批改 ---------- */
-function aiGrade(){
-  var c = loadCfg();
-  if(!c.key){ aiSettings(); return; }
-  var k = currentCard();
-  if(!k){ X.toast('先打开一张卡再批改'); return; }
-
-  var h = '<div class="imx-h"><div><b>AI 批改</b><div class="imx-sub">' + X.esc(k.t||'') + '</div></div><button class="imx-x" data-x="1">×</button></div>';
-  h += '<div class="imx-body">';
-  h += '<div class="imx-q">' + X.esc(k.q || ('请解释：' + k.t)) + '</div>';
-  h += '<textarea class="imx-ta" id="aiAns" placeholder="写你的答案，AI 按点判分…"></textarea>';
-  h += '<div class="imx-row"><button class="imx-btn" data-run="1">提交批改</button><button class="imx-btn ghost" data-back="1">返回</button></div>';
-  h += '<div id="aiOut" style="margin-top:12px"></div>';
-  h += '</div>';
-  panel(h);
-  document.querySelector('#imxPanel [data-x]').onclick = X.close;
-  document.querySelector('#imxPanel [data-back]').onclick = X.openAI;
-
-  document.querySelector('#imxPanel [data-run]').onclick = async function(){
-    var ans = document.getElementById('aiAns').value.trim();
-    if(!ans){ X.toast('先写答案'); return; }
-    var out = document.getElementById('aiOut');
-    out.innerHTML = '<div class="imx-tip">AI 批改中…</div>';
-    try{
-      var sys = '你是434国际商务考研阅卷老师。严格但按点给分，允许同义表达。只输出JSON，不要markdown，不要解释。';
-      var user = '题目：' + (k.q||k.t) + '\n标准答案：' + k.a + '\n学生答案：' + ans +
-        '\n请输出JSON：{"score":0到100的整数,"hit":["踩到的点"],"miss":["漏掉的点"],"comment":"不超过60字的建议"}';
-      var txt = await chat([{role:'system',content:sys},{role:'user',content:user}], 700);
-      var o = parseJSON(txt);
-      var score = Math.max(0, Math.min(100, parseInt(o.score,10) || 0));
-      var gain = score >= 70 ? 2 : (score >= 50 ? 1 : 0);
-      var hh = '<div class="imx-fb"><div class="imx-rate">' + score + '<small>分</small></div>'
-        + '<div><div style="font:700 14px/1.4 system-ui;color:' + (score>=70?'#16894b':'#8a96ad') + '">'
-        + (gain ? '建议熟练度 +' + gain : '这次没到升级线') + '</div>'
-        + '<div class="imx-sub">AI 语义判分</div></div></div>';
-      if(o.hit && o.hit.length) hh += '<div class="imx-sec">踩到的点</div><div class="imx-chips">' + o.hit.map(function(t){ return '<span class="imx-chip">' + X.esc(t) + '</span>'; }).join('') + '</div>';
-      if(o.miss && o.miss.length) hh += '<div class="imx-sec">漏掉的点</div><div class="imx-chips">' + o.miss.map(function(t){ return '<span class="imx-chip miss">' + X.esc(t) + '</span>'; }).join('') + '</div>';
-      if(o.comment) hh += '<div class="imx-ref"><label>建议</label><p>' + X.esc(o.comment) + '</p></div>';
-      hh += '<div class="imx-row"><button class="imx-btn" id="aiAdopt">采用这个分数</button></div>';
-      out.innerHTML = hh;
-      document.getElementById('aiAdopt').onclick = function(){
-        if(!gain){ X.toast('不到 50 分，不升级'); return; }
-        X.gain(k, score/100);
-        X.chord(); X.confetti(40);
-        X.toast('已按 AI 分数升级');
-      };
-    }catch(e){
-      out.innerHTML = '<div class="imx-ref"><label>失败</label><p>' + X.esc(e.message) + '</p></div>';
     }
   };
 }
@@ -6110,201 +5764,103 @@ addEntry();
 setTimeout(pullAI, 1500);
 
 console.log('[434] AI 助教已加载');
-})();
-</script>
-<!-- ================= AI 严厉模式 ================= -->
-<!-- 贴在文件最末尾 -->
-<script>
-(function(){
-'use strict';
-var X = window.IMX434;
-if(!X) return;
-if(X._strict) return; X._strict = 1;
 
-var KEY = 'imx434_strict';
-
-var STRICT =
-'【严厉模式】你是严厉的考研教练。学生没完成任务、拖延、找借口或答得差时，直接批评，指出偷懒和逃避，语气强硬，不要安慰、不要客套、不要“加油”这类空话。' +
-'只批评行为和结果，不做人身侮辱。每次批评之后，必须给一个立刻能执行的具体动作。' +
-'如果今日已完成 < 今日到期复习 + 今日新学，先严厉指出未完成，完成率低于 50% 要更重；如果一题没做，直接点明这是在逃避。' +
-'批改时：低于 50 分指出基础不牢、必须重背；低于 30 分指出这个水平上考场就是送分。';
-
-/* 包一层 fetch：只改 /chat/completions 的 system 提示 */
-var rawFetch = window.fetch;
-if(typeof rawFetch === 'function' && !rawFetch.__strict){
-  window.fetch = function(input, init){
-    try{
-      var url = typeof input === 'string' ? input : ((input && input.url) || '');
-      if(url.indexOf('/chat/completions') >= 0 && init && init.body && typeof init.body === 'string'){
-        var on = localStorage.getItem(KEY) !== 'off';
-        if(on){
-          var b = JSON.parse(init.body);
-          if(b && b.messages && b.messages.length){
-            var hasSys = false;
-            b.messages = b.messages.map(function(m){
-              if(m && m.role === 'system'){
-                hasSys = true;
-                return {role:'system', content: m.content + '\n' + STRICT};
-              }
-              return m;
-            });
-            if(!hasSys) b.messages.unshift({role:'system', content:STRICT});
-          }
-          init = Object.assign({}, init, {body: JSON.stringify(b)});
-        }
-      }
-    }catch(e){}
-    return rawFetch.call(this, input, init);
-  };
-  window.fetch.__strict = 1;
+/* ---------- 3. 统计 ---------- */
+function findCard(id){
+  for(var i=0;i<DATA.length;i++){ if(DATA[i].id === id) return DATA[i]; }
+  return null;
 }
+function weekStats(){
+  var s = null; try{ s = Store.state; }catch(e){}
+  var logs = (s && s.log) ? s.log : [];
+  var from = Date.now() - 7*86400000;
+  var week = logs.filter(function(l){ return l && l.t >= from; });
 
-/* 在 AI 面板底部加开关 */
-function injectStrict(){
-  var body = document.querySelector('#imxPanel .imx-body');
-  if(!body || document.getElementById('imxStrict')) return;
-  var lab = document.createElement('label');
-  lab.className = 'ai-ck';
-  lab.style.marginTop = '14px';
-  lab.innerHTML = '<input type="checkbox" id="imxStrict"> 严厉模式（完不成任务会被直接批评）';
-  body.appendChild(lab);
-
-  var cb = document.getElementById('imxStrict');
-  cb.checked = localStorage.getItem(KEY) !== 'off';
-  cb.onchange = function(){
-    localStorage.setItem(KEY, cb.checked ? 'on' : 'off');
-    X.toast(cb.checked ? '严厉模式已开启' : '严厉模式已关闭');
-  };
-}
-
-if(typeof X.openAI === 'function' && !X.openAI.__strict){
-  var oldOpen = X.openAI;
-  X.openAI = function(){
-    var r = oldOpen.apply(this, arguments);
-    setTimeout(injectStrict, 0);
-    return r;
-  };
-  X.openAI.__strict = 1;
-}
-
-console.log('[434] 严厉模式已加载');
-})();
-</script>
-<!-- ================= 修复 1-3：AI 精批 + 每日封顶 ================= -->
-<!-- 贴在文件最末尾 -->
-<script>
-(function(){
-'use strict';
-var X = window.IMX434;
-if(!X) return;
-if(X._fixA) return; X._fixA = 1;
-
-var DKEY = 'imx434_daily';
-
-function todayStr(){
-  var d = new Date();
-  return d.getFullYear() + '-' + ('0'+(d.getMonth()+1)).slice(-2) + '-' + ('0'+d.getDate()).slice(-2);
-}
-function loadDaily(){
-  try{
-    var o = JSON.parse(localStorage.getItem(DKEY) || '{}');
-    if(o.date !== todayStr()) o = {date: todayStr(), pass:{}, gain:{}};
-    o.pass = o.pass || {}; o.gain = o.gain || {};
-    return o;
-  }catch(e){ return {date: todayStr(), pass:{}, gain:{}}; }
-}
-function saveDaily(o){ try{ localStorage.setItem(DKEY, JSON.stringify(o)); }catch(e){} }
-function isPassed(id){ return !!loadDaily().pass[id]; }
-function isGained(id){ return !!loadDaily().gain[id]; }
-
-/* ---------- 今日任务 / 阶段池：达标过的今天不再出现 ---------- */
-var oldBT = X.buildTasks;
-if(typeof oldBT === 'function'){
-  X.buildTasks = function(){
-    var t = oldBT.apply(this, arguments);
-    var p = loadDaily();
-    var keep = function(k){ return !p.pass[k.id]; };
-    t.due = (t.due || []).filter(keep);
-    t.fresh = (t.fresh || []).filter(keep);
-    return t;
-  };
-}
-var oldPS = X.poolStage;
-if(typeof oldPS === 'function'){
-  X.poolStage = function(){
-    var a = oldPS.apply(this, arguments) || [];
-    var p = loadDaily();
-    return a.filter(function(k){ return !p.pass[k.id]; });
-  };
-}
-
-/* ---------- 每天每卡只加一次熟练度；达标记 pass ---------- */
-var oldGain = X.gain;
-if(typeof oldGain === 'function'){
-  X.gain = function(k, rate){
-    var p = loadDaily();
-    var g = 0;
-    if(!p.gain[k.id]){
-      g = oldGain.apply(this, arguments);
-      p.gain[k.id] = 1;
-    }
-    if(rate >= 0.7) p.pass[k.id] = 1;
-    saveDaily(p);
-    try{ X.refreshDock(); X.refreshBadge(); }catch(e){}
-    if(p.pass[k.id]){
-      try{ if(typeof route === 'function' && UI.tab === 'today') route('today'); }catch(e){}
-    }
-    return g;
-  };
-}
-
-/* ---------- 捕获自测里最后一次文字作答 ---------- */
-var LAST = null;
-var oldScore = X.score;
-if(typeof oldScore === 'function'){
-  X.score = function(user, k){
-    LAST = {k:k, user:String(user||'')};
-    return oldScore.apply(this, arguments);
-  };
-}
-
-/* ---------- AI 调用（复用已有配置） ---------- */
-function aiCfg(){
-  try{ return JSON.parse(localStorage.getItem('imx434_ai_cfg') || '{}') || {}; }catch(e){ return {}; }
-}
-function parseJSON(s){
-  try{ return JSON.parse(s); }catch(e){}
-  var m = String(s).match(/\{[\s\S]*\}|\[[\s\S]*\]/);
-  if(m){ try{ return JSON.parse(m[0]); }catch(e){} }
-  throw new Error('AI 返回格式看不懂');
-}
-async function aiChat(messages, maxTokens){
-  var c = aiCfg();
-  if(!c.key) throw new Error('还没配置 AI，去「AI → 设置」填 Key');
-  var base = (c.proxy || c.base || 'https://api.deepseek.com/v1').replace(/\/+$/,'');
-  var url = /\/chat\/completions$/.test(base) ? base : base + '/chat/completions';
-  var r = await fetch(url, {
-    method:'POST',
-    headers:{'Content-Type':'application/json','Authorization':'Bearer ' + c.key},
-    body: JSON.stringify({
-      model: c.model || 'deepseek-chat',
-      messages: messages,
-      temperature: 0.2,
-      max_tokens: maxTokens || 700,
-      stream: false
-    })
+  var total = week.length;
+  var ok = 0, byDay = {}, wrong = {};
+  week.forEach(function(l){
+    if(l.ok) ok++;
+    var d = new Date(l.t);
+    var key = (d.getMonth()+1) + '/' + d.getDate();
+    byDay[key] = (byDay[key] || 0) + 1;
+    if(!l.ok) wrong[l.id] = (wrong[l.id] || 0) + 1;
   });
-  if(!r.ok){
-    var t = await r.text();
-    throw new Error('API ' + r.status + '：' + String(t).slice(0,120));
-  }
-  var j = await r.json();
-  return j.choices[0].message.content;
+
+  var weak = Object.keys(wrong).sort(function(a,b){ return wrong[b]-wrong[a]; }).slice(0,8).map(function(id){
+    var k = findCard(id);
+    return {id:id, title:k ? k.t : id, times: wrong[id]};
+  });
+
+  return {
+    total: total,
+    correctRate: total ? Math.round(ok/total*100) : 0,
+    days: byDay,
+    weak: weak,
+    wrongTotal: total - ok
+  };
 }
 
-/* ---------- 在自测结果页插「AI 精批」 ---------- */
+/* ---------- 4. 周报 / 错因 ---------- */
+function report(mode){
+  var c = load();
+  if(!c.key){ X.toast('先去 AI → 设置填 Key'); return; }
+  var st = weekStats();
+
+  X.openShell('wide');
+  X._panelKind = 'ai';
+  var p = document.getElementById('imxPanel');
+  p.innerHTML = '<div class="imx-h"><div><b>' + (mode === 'week' ? '本周周报' : '错因诊断') + '</b>'
+    + '<div class="imx-sub">模型：' + X.esc(c.model || 'deepseek-v4-pro') + '</div></div>'
+    + '<button class="imx-x" data-x="1">×</button></div>'
+    + '<div class="imx-body"><div id="aiRep"><div class="imx-tip">AI 分析中…</div></div>'
+    + '<div class="imx-row"><button class="imx-btn ghost" data-back="1">返回 AI</button></div></div>';
+  p.querySelector('[data-x]').onclick = X.close;
+  p.querySelector('[data-back]').onclick = X.openAI;
+
+  var data = {
+    统计区间: '最近7天',
+    总作答次数: st.total,
+    正确率: st.correctRate + '%',
+    每日作答: st.days,
+    错误次数: st.wrongTotal,
+    反复错的考点: st.weak
+  };
+
+  var sys = '你是434国际商务考研学习教练。说话具体、不空泛，不闲聊。只输出纯文本，不要markdown。';
+  var user;
+  if(mode === 'week'){
+    user = '这是学生最近7天的数据：' + JSON.stringify(data) +
+      '\n请写一份周报，分五段，每段一行：' +
+      '\n1. 本周完成了多少、正确率如何；' +
+      '\n2. 最薄弱的三个考点（只能用“反复错的考点”里的名字，不要编造）；' +
+      '\n3. 这三类错误分别更像概念混淆、记不牢、还是不会用；' +
+      '\n4. 下周每天先做什么（具体到动作，不要“多复习”这种空话）；' +
+      '\n5. 一句严厉的提醒（如果正确率低于60%或作答次数少于20，要更重）。';
+  }else{
+    user = '这是学生最近7天反复错的考点：' + JSON.stringify(st.weak) +
+      '\n请做错因诊断，分四段：' +
+      '\n1. 把每个考点归到“概念混淆 / 记忆不牢 / 不会应用 / 审题问题”中的一类；' +
+      '\n2. 每类给一个典型表现；' +
+      '\n3. 给出对应的纠正动作（背什么、做什么题、怎么自测）；' +
+      '\n4. 下周优先处理哪三个。' +
+      '\n不要编造没有给出的考点。';
+  }
+
+  chat([{role:'system',content:sys},{role:'user',content:user}], 1800).then(function(txt){
+    document.getElementById('aiRep').innerHTML =
+      '<div class="imx-ref"><label>' + (mode === 'week' ? '本周周报' : '错因诊断') + '</label>'
+      + '<p style="white-space:pre-wrap">' + X.esc(txt) + '</p></div>';
+  }).catch(function(e){
+    document.getElementById('aiRep').innerHTML =
+      '<div class="imx-ref"><label>失败</label><p>' + X.esc(e.message) + '</p></div>';
+  });
+}
+
+/* ---------- 自测结果页内联「AI 精批」 ---------- */
+function isPassed(id){ return !!X.daily().pass[id]; }
 function addAIButton(p){
   var row = p.querySelector('.imx-row');
+  var LAST = X._lastAns;
   if(!row || document.getElementById('imxAIBtn')) return;
   if(!LAST || !LAST.k || !LAST.user) return;
 
@@ -6334,7 +5890,7 @@ function addAIButton(p){
       var sys = '你是434国际商务考研阅卷老师。严格但按点给分，允许同义表达。只输出JSON，不要markdown，不要解释。';
       var user = '题目：' + (LAST.k.q || LAST.k.t) + '\n标准答案：' + LAST.k.a + '\n学生答案：' + LAST.user +
         '\n输出JSON：{"score":0到100的整数,"hit":["踩到的点"],"miss":["漏掉的点"],"comment":"不超过60字的建议"}';
-      var txt = await aiChat([{role:'system',content:sys},{role:'user',content:user}], 700);
+      var txt = await chat([{role:'system',content:sys},{role:'user',content:user}], 700);
       var o = parseJSON(txt);
       var score = Math.max(0, Math.min(100, parseInt(o.score,10) || 0));
 
@@ -6382,143 +5938,41 @@ function addAIButton(p){
 var mo = new MutationObserver(function(){
   var p = document.getElementById('imxPanel');
   if(!p) return;
-  // 新题出现时清掉上一题的作答
-  if(p.querySelector('.imx-q') && !p.querySelector('.imx-rate')){ LAST = null; return; }
+  if(p.querySelector('.imx-q') && !p.querySelector('.imx-rate')){ X._lastAns = null; return; }
   if(p.querySelector('.imx-rate') && p.querySelector('[data-next]')) addAIButton(p);
 });
 mo.observe(document.body, {childList:true, subtree:true});
 
-/* ---------- AI 菜单里去掉「批改当前这张卡」 ---------- */
-if(typeof X.openAI === 'function' && !X.openAI.__fixA){
-  var oldOpen = X.openAI;
-  X.openAI = function(){
-    var r = oldOpen.apply(this, arguments);
-    setTimeout(function(){
-      var b = document.querySelector('#imxPanel [data-act="grade"]');
-      if(b) b.remove();
-    }, 0);
-    return r;
-  };
-  X.openAI.__fixA = 1;
-}
-
-console.log('[434] AI 精批进自测 + 每日封顶 已生效');
+console.log('[434] AI 全家桶（已整合）已加载');
 })();
 </script>
-<!-- ================= 子卡自测 + 母卡汇总 ================= -->
-<!-- 贴在文件最末尾 -->
+<!-- ================= 子卡入库 + 母卡汇总（复用 X.SUBS） ================= -->
 <script>
 (function(){
 'use strict';
 var X = window.IMX434;
-if(!X) return;
+if(!X || !X.SUBS) return;
 if(X._subTest) return; X._subTest = 1;
 
-/* ---------- 11 张母卡的子点 ---------- */
-var SUBS = {
-  t02: [
-    {short:'内容', q:'比较优势理论的内容（模型与结论）',
-     a:'①假定：2×2×2 模型，两国、两产品、一种要素，技术给定、完全竞争、要素不流动。\n②核心：即使一国两种产品都处于绝对劣势，只要劣势程度不同，仍可按“两优取重、两劣取轻”专业化生产并贸易。\n③依据：机会成本差异，一国应生产机会成本较低的产品。\n④结果：两国产量增加，通过交换双方都获益；贸易条件介于两国国内交换比例之间。'},
-    {short:'评价', q:'比较优势理论的评价与局限',
-     a:'①理论意义：奠定国际贸易理论基石，解释了绝对优势无法解释的贸易基础。\n②局限：假设过严（完全竞争、要素不流动、技术不变、无运输成本、规模报酬不变）；是静态分析，忽略经济增长与技术变化；未解释产业内贸易；对贸易利益分配分析不足。\n③发展：H-O 理论、规模经济理论、产品生命周期理论等对其修正与扩展。'}
-  ],
-  t16: [
-    {short:'海关税则', q:'海关税则',
-     a:'海关税则是一国对进出口商品计征关税的规章和对应税、免税商品系统分类的目录表。\n内容：税号、商品名称、计税单位、税率。\n分类：单式税则与复式税则。\n作用：体现关税政策、便于海关征管、提供贸易统计口径。'},
-    {short:'从量税', q:'从量税',
-     a:'从量税是按商品的重量、数量、容量、长度、面积等计量单位为标准征收的关税。\n计算：税额＝商品数量×单位税额。\n优点：征管简便、不受价格波动影响、抑制低报价格。\n缺点：税负与价格脱节，保护作用随价格上涨下降。'}
-  ],
-  t08: [
-    {short:'名义', q:'名义保护率',
-     a:'名义保护率＝（国内市场价格－国际市场价格）÷国际市场价格×100%。\n只考虑成品关税，反映关税对成品国内价格的抬高程度。'},
-    {short:'有效', q:'有效保护率',
-     a:'有效保护率＝（国内加工增值－国外加工增值）÷国外加工增值×100%。\n公式：ERP＝(t－a·ti)÷(1－a)。\n衡量关税对国内增值环节的实际保护程度。'},
-    {short:'计算', q:'名义/有效保护率的计算步骤',
-     a:'①确定成品税率 t 与投入品税率 ti；\n②确定投入品占成品价值比例 a；\n③代入 ERP＝(t－a·ti)÷(1－a)；\n④与名义保护率比较。\n规律：t 越高、ti 越低、a 越大，有效保护率越高。'}
-  ],
-  i06: [
-    {short:'水平型', q:'水平型对外直接投资',
-     a:'在不同国家重复生产同类产品，为绕过贸易壁垒、贴近市场、降低运输成本。\n特点：市场导向、复制型生产。'},
-    {short:'垂直型', q:'垂直型对外直接投资',
-     a:'按价值链把不同环节布局到不同国家。\n特点：成本与资源导向、环节互补、依赖物流协调。'},
-    {short:'比较', q:'水平型与垂直型 FDI 的比较',
-     a:'①动机：水平型追求市场，垂直型追求效率；\n②区位：水平型看市场与壁垒，垂直型看要素成本；\n③风险：水平型易重复建设，垂直型依赖供应链；\n④管理：垂直型协调更难。'}
-  ],
-  f02: [
-    {short:'马歇尔', q:'马歇尔-勒纳条件',
-     a:'本币贬值改善贸易收支的条件：|Ex|＋|Em|＞1。\n弹性和小于 1，贬值反而恶化；等于 1 时不变。'},
-    {short:'J曲线', q:'J 曲线效应',
-     a:'贬值后贸易收支先恶化、后改善，轨迹像 J。\n原因：需求刚性、合同与价格调整滞后、库存与生产周期。'},
-    {short:'政策', q:'马歇尔-勒纳条件与 J 曲线的政策含义',
-     a:'①贬值效果取决于弹性条件；\n②存在时滞；\n③需配合紧缩政策抑制通胀；\n④注意贸易伙伴报复。'}
-  ],
-  f11: [
-    {short:'交易风险', q:'交易风险',
-     a:'已达成交易但未结算期间，汇率变动使应收/应付本币金额变化的风险。'},
-    {short:'折算风险', q:'折算风险',
-     a:'合并报表时外币项目折算成本币产生的账面损益，不影响现金流。'},
-    {short:'经济风险', q:'经济风险',
-     a:'汇率变动通过影响未来现金流、成本与竞争力，导致企业长期价值变化。'},
-    {short:'防范', q:'外汇风险的防范措施',
-     a:'①远期结汇/售汇；②期货、期权；③货币互换；④自然对冲；⑤计价货币选择；⑥提前或延期收付。'}
-  ],
-  o02: [
-    {short:'标准化', q:'产品标准化策略',
-     a:'全球统一产品、品牌与营销。\n优点：规模经济、成本低、形象一致；缺点：忽视本地差异。'},
-    {short:'差异化', q:'产品差异化策略',
-     a:'按各国市场调整产品与营销。\n优点：贴近需求；缺点：成本高、协调难。'},
-    {short:'选择', q:'标准化与差异化的选择依据',
-     a:'①产品性质；②文化差异；③成本压力；④竞争格局；⑤东道国法规。'}
-  ],
-  f08: [
-    {short:'即期', q:'即期汇率',
-     a:'外汇买卖成交后两个营业日内办理交割的汇率。'},
-    {short:'远期', q:'远期汇率',
-     a:'买卖双方约定在未来某一日期交割的汇率。'},
-    {short:'升贴水', q:'升水、贴水与利率平价',
-     a:'远期高于即期叫升水，低于即期叫贴水。\n升贴水率约等于两国利差。'}
-  ],
-  t15: [
-    {short:'倾销', q:'倾销',
-     a:'以低于正常价值的价格出口，并对进口国产业造成损害。\n三要件：低价销售、损害、因果关系。'},
-    {short:'外汇倾销', q:'外汇倾销',
-     a:'通过本币贬值降低出口外币价格，扩大出口。\n条件：需求弹性大、国内物价稳定、不引发报复。'}
-  ],
-  t20: [
-    {short:'贸易创造', q:'贸易创造',
-     a:'关税同盟成立后，本国高成本生产被成员国低成本进口替代，产生新贸易，福利增加。'},
-    {short:'贸易转移', q:'贸易转移',
-     a:'原来从非成员国低成本进口，结盟后改从成员国高成本进口，福利可能下降。'},
-    {short:'净效应', q:'贸易创造与贸易转移的净效应',
-     a:'净福利＝贸易创造收益－贸易转移损失。\n还要看规模经济、竞争、投资等动态效应。'}
-  ],
-  i11: [
-    {short:'独资', q:'国际独资企业',
-     a:'拥有 100% 股权。\n优点：控制力强、技术与利润独享；缺点：投入大、风险高。'},
-    {short:'合作', q:'国际合作企业',
-     a:'按契约合作经营，非股权。\n特点：灵活；但控制力弱、易生纠纷。'},
-    {short:'比较', q:'独资与合作企业的比较',
-     a:'①股权：独资 100%，合作非股权；②控制：独资强；③风险：独资自担；④适用：技术密集选独资，资源工程选合作。'}
-  ]
-};
-
-/* ---------- 把子点作为独立卡片加入题库 ---------- */
+var SUBS = X.SUBS;
 function findCard(id){
   for(var i=0;i<DATA.length;i++){ if(DATA[i].id === id) return DATA[i]; }
   return null;
 }
+
 var added = 0;
 Object.keys(SUBS).forEach(function(pid){
   var p = findCard(pid);
   if(!p) return;
   p.ty = '母卡';
+  if(!p.ty0) p.ty0 = '母卡';
   SUBS[pid].forEach(function(s, i){
     var id = pid + 's' + (i + 1);
     if(findCard(id)) return;
     DATA.push({
       id: id, m: p.m, ch: p.ch,
       t: (p.t || pid) + '·' + s.short,
-      lv: p.lv, ty: '简答', src: '子卡',
+      lv: p.lv, ty: (id === 't08s3' ? '计算' : '简答'), src: '子卡',
       q: s.q, a: s.a,
       parent: pid, subIndex: i
     });
@@ -6531,18 +5985,6 @@ try{
   if(typeof updateHeader === 'function') updateHeader();
 }catch(e){}
 
-/* ---------- 今日台不出现母卡（只出现子卡） ---------- */
-var oldBT = X.buildTasks;
-if(typeof oldBT === 'function'){
-  X.buildTasks = function(){
-    var t = oldBT.apply(this, arguments);
-    var keep = function(k){ return k.ty !== '母卡'; };
-    t.due = (t.due || []).filter(keep);
-    t.fresh = (t.fresh || []).filter(keep);
-    return t;
-  };
-}
-
 /* ---------- 子卡答完后，汇总母卡 ---------- */
 function updateParent(pid){
   var subs = SUBS[pid];
@@ -6552,25 +5994,17 @@ function updateParent(pid){
   var sum = 0, n = 0, seen = 0;
   subs.forEach(function(s, i){
     var x = st.kp[pid + 's' + (i + 1)];
-    if(x){ sum += (x.m || 0); n++; if(x.seen) seen++; }
+    if(x){ sum += (x.m || 0); if(x.seen) seen++; }
+    n++;
   });
   var avg = n ? sum / n : 0;
   var p = st.kp[pid] || (st.kp[pid] = {m:0,seen:0,ok:0,err:0,due:0,last:0});
-  p.m = Math.max(p.m || 0, Math.round(avg));
-  p.seen = Math.max(p.seen || 0, seen > 0 ? 1 : 0);
-  try{ save(); }catch(e){}
-  try{ X.refreshBadge(); }catch(e){}
+  p.m = Math.round(avg * 10) / 10;
+  p.seen = Math.max(p.seen || 0, seen);
+  p.last = Date.now();
+  try{ Store.save(); }catch(e){}
 }
-
-var oldGain = X.gain;
-if(typeof oldGain === 'function'){
-  X.gain = function(k, rate){
-    var g = oldGain.apply(this, arguments);
-    if(k && k.parent) updateParent(k.parent);
-    return g;
-  };
-}
-
+X._updateParent = updateParent;
 /* ---------- 卡片上显示每个子点的百分比 ---------- */
 function pctOf(id){
   try{
@@ -6627,362 +6061,6 @@ st.textContent = `
 document.head.appendChild(st);
 
 console.log('[434] 子卡自测已加入：' + added + ' 张，母卡按子点汇总');
-})();
-</script>
-<!-- ================= 思维导图页 ================= -->
-<!-- 贴在文件最末尾 -->
-<script>
-(function(){
-'use strict';
-var X = window.IMX434;
-if(!X) return;
-if(X._map) return; X._map = 1;
-
-var NS = 'http://www.w3.org/2000/svg';
-var CN = ['国贸','投资','金融','运营'];
-
-/* ---------- 样式 ---------- */
-var st = document.createElement('style');
-st.textContent = `
-.mm-wrap{position:relative;height:calc(100vh - 180px);min-height:420px;border:1px solid #e5e8f0;border-radius:14px;overflow:hidden;background:radial-gradient(circle at 30% 20%,#ffffff,#f7f9ff 70%);touch-action:none}
-.mm-svg{width:100%;height:100%;display:block;cursor:grab;user-select:none}
-.mm-svg.dragging{cursor:grabbing}
-.mm-bar{position:absolute;left:12px;top:12px;display:flex;gap:6px;z-index:2}
-.mm-bar button{border:1px solid #dfe6f3;background:rgba(255,255,255,.94);color:#33415c;border-radius:9px;padding:7px 10px;font-size:12px;font-weight:600}
-.mm-bar button:active{background:#eef3ff}
-.mm-tip{position:absolute;right:12px;bottom:10px;font-size:10.5px;color:#8a96ad;background:rgba(255,255,255,.85);padding:4px 8px;border-radius:8px}
-.mm-title{position:absolute;left:14px;bottom:10px;font-size:11px;color:#a8b2c6}
-@media(max-width:900px){.mm-wrap{height:calc(100vh - 150px)}}
-`;
-document.head.appendChild(st);
-
-/* ---------- 建树 ---------- */
-function buildTree(){
-  var mods = [0,1,2,3].map(function(i){
-    return {label:CN[i], type:'mod', m:i, children:[], x:0, y:0, depth:0};
-  });
-  var chapterMap = {}, byId = {};
-  var i, k;
-
-  for(i=0;i<DATA.length;i++){
-    k = DATA[i];
-    if(k.parent) continue;
-    var mod = mods[k.m || 0];
-    if(!mod) continue;
-    var ck = (k.m||0) + '|' + k.ch;
-    var ch = chapterMap[ck];
-    if(!ch){
-      ch = {label:k.ch, type:'ch', children:[], x:0, y:0, depth:1};
-      chapterMap[ck] = ch;
-      mod.children.push(ch);
-    }
-    var node = {label:k.t||k.id, type:'card', id:k.id, children:[], x:0, y:0, depth:2};
-    ch.children.push(node);
-    byId[k.id] = node;
-  }
-
-  for(i=0;i<DATA.length;i++){
-    k = DATA[i];
-    if(!k.parent) continue;
-    var p = byId[k.parent];
-    if(!p) continue;
-    p.children.push({label:k.t||k.id, type:'sub', id:k.id, children:[], x:0, y:0, depth:3});
-  }
-
-  return mods.filter(function(m){ return m.children.length; });
-}
-
-/* ---------- 每个页面实例 ---------- */
-function makeMap(root){
-  if(!root || root.querySelector('.mm-wrap')) return;
-
-  var mods = buildTree();
-  var curDepth = 1;
-  var k = 0.6, tx = 30, ty = 30;
-  var svg, world, W = 800, H = 520;
-
-  var html = '<div class="mm-wrap">'
-    + '<div class="mm-bar">'
-    + '<button data-z="in">＋</button>'
-    + '<button data-z="out">－</button>'
-    + '<button data-z="reset">复位</button>'
-    + '</div>'
-    + '<div class="mm-title">434 知识框架</div>'
-    + '<div class="mm-tip">滚轮 / 双指缩放 · 拖动平移 · 点节点展开或进卡</div>'
-    + '<svg class="mm-svg"></svg>'
-    + '</div>';
-  root.innerHTML = html;
-
-  svg = root.querySelector('.mm-svg');
-
-  function gap(d){ return d === 0 ? 92 : (d === 1 ? 44 : (d === 2 ? 30 : 26)); }
-  function nodeW(d){ return d === 0 ? 132 : (d === 1 ? 150 : (d === 2 ? 176 : 186)); }
-  function nodeH(d){ return d === 0 ? 40 : (d === 1 ? 30 : (d === 2 ? 25 : 23)); }
-  function fontSize(d){ return d === 0 ? 18 : (d === 1 ? 14 : (d === 2 ? 12 : 11)); }
-
-  function layout(n, depth, maxDepth){
-    n.depth = depth;
-    n.x = depth * 255;
-    var kids = (depth < maxDepth) ? (n.children || []) : [];
-    if(!kids.length){
-      n.y = cursor;
-      cursor += gap(depth);
-    }else{
-      var first = null, last = null;
-      kids.forEach(function(c){
-        layout(c, depth+1, maxDepth);
-        if(first === null) first = c.y;
-        last = c.y;
-      });
-      n.y = (first + last) / 2;
-    }
-  }
-  var cursor = 0;
-
-  function trunc(s, d){
-    var max = d === 0 ? 6 : (d === 1 ? 12 : (d === 2 ? 14 : 16));
-    s = String(s || '');
-    return s.length > max ? s.slice(0, max) + '…' : s;
-  }
-
-  function draw(){
-    cursor = 20;
-    var maxDepth = curDepth;
-    mods.forEach(function(m){ layout(m, 0, maxDepth); });
-
-    svg.innerHTML = '';
-    world = document.createElementNS(NS, 'g');
-    svg.appendChild(world);
-
-    // 连线
-    function links(n){
-      var kids = (n.depth < maxDepth) ? (n.children || []) : [];
-      kids.forEach(function(c){
-        var x1 = n.x + nodeW(n.depth), y1 = n.y;
-        var x2 = c.x, y2 = c.y;
-        var p = document.createElementNS(NS, 'path');
-        p.setAttribute('d', 'M' + x1 + ',' + y1 + ' C' + (x1+80) + ',' + y1 + ' ' + (x2-80) + ',' + y2 + ' ' + x2 + ',' + y2);
-        p.setAttribute('fill', 'none');
-        p.setAttribute('stroke', 'rgba(120,140,180,.35)');
-        p.setAttribute('stroke-width', '1.4');
-        world.appendChild(p);
-        links(c);
-      });
-    }
-    mods.forEach(links);
-
-    // 节点
-    function drawNode(n){
-      var d = n.depth;
-      var w = nodeW(d), h = nodeH(d);
-      var g = document.createElementNS(NS, 'g');
-      g.setAttribute('transform', 'translate(' + n.x + ',' + (n.y - h/2) + ')');
-      g.style.cursor = (n.type === 'card' || n.type === 'sub') ? 'pointer' : 'zoom-in';
-
-      var r = document.createElementNS(NS, 'rect');
-      r.setAttribute('width', w);
-      r.setAttribute('height', h);
-      r.setAttribute('rx', d === 0 ? 10 : 7);
-      r.setAttribute('fill', d === 0 ? ['#eef3ff','#eafaf0','#fff7e6','#f5efff'][n.m || 0] : '#ffffff');
-      r.setAttribute('stroke', d === 0 ? ['#3665f3','#16a34a','#d97706','#8b5cf6'][n.m || 0] : '#dfe6f3');
-      r.setAttribute('stroke-width', d === 0 ? '1.6' : '1');
-      r.setAttribute('filter', 'drop-shadow(0 1px 2px rgba(20,35,80,.06))');
-
-      var t = document.createElementNS(NS, 'text');
-      t.setAttribute('x', 9);
-      t.setAttribute('y', h/2 + 4);
-      t.setAttribute('font-size', fontSize(d));
-      t.setAttribute('font-weight', d <= 1 ? '700' : '500');
-      t.setAttribute('fill', d === 0 ? ['#2b4bcc','#14803d','#b26a00','#6d3bd1'][n.m || 0] : '#33415c');
-      t.textContent = trunc(n.label, d);
-
-      g.appendChild(r);
-      g.appendChild(t);
-      g.addEventListener('click', function(e){
-        e.stopPropagation();
-        if(moved) return;
-        onNode(n);
-      });
-      world.appendChild(g);
-    }
-
-    function walk(n){
-      drawNode(n);
-      if(n.depth < maxDepth) (n.children||[]).forEach(walk);
-    }
-    mods.forEach(walk);
-
-    apply();
-  }
-
-  function apply(){
-    if(world) world.setAttribute('transform', 'translate(' + tx + ',' + ty + ') scale(' + k + ')');
-  }
-
-  function clampK(v){ return Math.max(0.22, Math.min(2.8, v)); }
-
-  function depthFor(v){
-    if(v >= 1.35) return 3;
-    if(v >= 0.95) return 2;
-    if(v >= 0.50) return 1;
-    return 0;
-  }
-
-  function setK(nv, cx, cy){
-    nv = clampK(nv);
-    if(cx == null){ cx = (svg.clientWidth || W) / 2; cy = (svg.clientHeight || H) / 2; }
-    var wx = (cx - tx) / k, wy = (cy - ty) / k;
-    k = nv;
-    var want = depthFor(k);
-    if(want !== curDepth){
-      curDepth = want;
-      draw();
-    }
-    tx = cx - wx * k;
-    ty = cy - wy * k;
-    apply();
-  }
-
-  function focus(n){
-    var nk = Math.max(k, 1.0);
-    if(n.depth + 1 > curDepth){ curDepth = n.depth + 1; draw(); }
-    k = clampK(nk);
-    tx = (svg.clientWidth || W) / 2 - n.x * k;
-    ty = (svg.clientHeight || H) / 2 - n.y * k;
-    apply();
-  }
-
-  function onNode(n){
-    if(n.type === 'mod' || n.type === 'ch'){
-      if(n.type === 'mod'){ curDepth = 1; draw(); }
-      else { curDepth = 2; draw(); }
-      focus(n);
-    }else{
-      try{ if(typeof startCard === 'function') startCard(n.id); }catch(e){}
-    }
-  }
-
-  /* ---------- 缩放 / 拖动 / 双指 ---------- */
-  var pointers = {}, dragging = false, moved = false, lastX = 0, lastY = 0, pinchDist = 0;
-
-  function dist2(){
-    var ids = Object.keys(pointers);
-    if(ids.length < 2) return 0;
-    var a = pointers[ids[0]], b = pointers[ids[1]];
-    return Math.sqrt(Math.pow(a.x-b.x,2) + Math.pow(a.y-b.y,2));
-  }
-
-  svg.addEventListener('wheel', function(e){
-    e.preventDefault();
-    var rect = svg.getBoundingClientRect();
-    var mx = e.clientX - rect.left, my = e.clientY - rect.top;
-    setK(k * Math.exp(-e.deltaY * 0.0012), mx, my);
-  }, {passive:false});
-
-  svg.addEventListener('pointerdown', function(e){
-    try{ svg.setPointerCapture(e.pointerId); }catch(err){}
-    pointers[e.pointerId] = {x:e.clientX, y:e.clientY};
-    var ids = Object.keys(pointers);
-    if(ids.length === 1){
-      dragging = true; moved = false;
-      lastX = e.clientX; lastY = e.clientY;
-      svg.classList.add('dragging');
-    }else if(ids.length === 2){
-      pinchDist = dist2();
-    }
-  });
-
-  svg.addEventListener('pointermove', function(e){
-    if(!pointers[e.pointerId]) return;
-    pointers[e.pointerId] = {x:e.clientX, y:e.clientY};
-    var ids = Object.keys(pointers);
-    if(ids.length === 1 && dragging){
-      var dx = e.clientX - lastX, dy = e.clientY - lastY;
-      if(Math.abs(dx) + Math.abs(dy) > 2) moved = true;
-      tx += dx; ty += dy;
-      lastX = e.clientX; lastY = e.clientY;
-      apply();
-    }else if(ids.length === 2){
-      var d = dist2();
-      if(pinchDist > 0){
-        var rect = svg.getBoundingClientRect();
-        var a = pointers[ids[0]], b = pointers[ids[1]];
-        var mx = (a.x + b.x)/2 - rect.left;
-        var my = (a.y + b.y)/2 - rect.top;
-        setK(k * (d / pinchDist), mx, my);
-      }
-      pinchDist = d;
-      moved = true;
-    }
-  });
-
-  function up(e){
-    delete pointers[e.pointerId];
-    if(!Object.keys(pointers).length){
-      dragging = false;
-      pinchDist = 0;
-      svg.classList.remove('dragging');
-    }
-  }
-  svg.addEventListener('pointerup', up);
-  svg.addEventListener('pointercancel', up);
-
-  /* ---------- 按钮 ---------- */
-  var bar = root.querySelector('.mm-bar');
-  bar.addEventListener('click', function(e){
-    var b = e.target.closest ? e.target.closest('[data-z]') : null;
-    if(!b) return;
-    var z = b.getAttribute('data-z');
-    if(z === 'in') setK(k * 1.25);
-    else if(z === 'out') setK(k / 1.25);
-    else{
-      curDepth = 1; k = 0.6; tx = 30; ty = 20; draw();
-      tx = 30; ty = 20; apply();
-    }
-  });
-
-  draw();
-  tx = 30; ty = 20; apply();
-}
-
-/* ---------- 注册成标签页 ---------- */
-try{
-  if(typeof MOUNT_PLUGIN === 'function'){
-    MOUNT_PLUGIN({
-      id: 'map',
-      title: '导图',
-      tab: true,
-      mount: function(root){ makeMap(root); }
-    });
-    if(typeof renderTabs === 'function') renderTabs();
-  }else{
-    addDock();
-  }
-}catch(e){
-  addDock();
-}
-
-/* ---------- 兜底：注册失败时放一个悬浮入口 ---------- */
-function addDock(){
-  var dock = document.getElementById('imxDock');
-  if(!dock || document.getElementById('imxMapBtn')) return;
-  var b = document.createElement('button');
-  b.id = 'imxMapBtn';
-  b.textContent = '导图';
-  b.onclick = function(e){
-    e.stopPropagation();
-    X.openShell('wide');
-    X._panelKind = 'map';
-    var p = document.getElementById('imxPanel');
-    p.innerHTML = '<div class="imx-h"><b>知识框架</b><button class="imx-x" data-x="1">×</button></div>'
-      + '<div class="imx-body" style="padding:0"><div id="imxMapRoot"></div></div>';
-    p.querySelector('[data-x]').onclick = X.close;
-    makeMap(document.getElementById('imxMapRoot'));
-  };
-  dock.appendChild(b);
-}
-
-console.log('[434] 思维导图已加载');
 })();
 </script>
 <!-- ================= 导图搜索 ================= -->
@@ -7150,18 +6228,17 @@ if(X._map2) return; X._map2 = 1;
 var NS = 'http://www.w3.org/2000/svg';
 var CN = ['国贸','投资','金融','运营'];
 var MKEY = 'imx434_mapmod';
-
-/* 去掉旧导图插件，再注册新的同 id */
-try{
-  if(window.Registry && Registry.mods){
-    for(var i=Registry.mods.length-1;i>=0;i--){
-      if(Registry.mods[i].id === 'map') Registry.mods.splice(i,1);
-    }
-  }
-}catch(e){}
-
 var st = document.createElement('style');
 st.textContent = `
+.mm-wrap{position:relative;height:calc(100vh - 180px);min-height:420px;border:1px solid #e5e8f0;border-radius:14px;overflow:hidden;background:radial-gradient(circle at 30% 20%,#ffffff,#f7f9ff 70%);touch-action:none}
+.mm-svg{width:100%;height:100%;display:block;cursor:grab;user-select:none}
+.mm-svg.dragging{cursor:grabbing}
+.mm-bar{position:absolute;left:12px;top:12px;display:flex;gap:6px;z-index:2}
+.mm-bar button{border:1px solid #dfe6f3;background:rgba(255,255,255,.94);color:#33415c;border-radius:9px;padding:7px 10px;font-size:12px;font-weight:600}
+.mm-bar button:active{background:#eef3ff}
+.mm-tip{position:absolute;right:12px;bottom:10px;font-size:10.5px;color:#8a96ad;background:rgba(255,255,255,.85);padding:4px 8px;border-radius:8px}
+.mm-title{position:absolute;left:14px;bottom:10px;font-size:11px;color:#a8b2c6}
+@media(max-width:900px){.mm-wrap{height:calc(100vh - 150px)}}
 .mm-mods{position:absolute;right:12px;top:12px;z-index:4;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:62%}
 .mm-mods button{border:1px solid #dfe6f3;background:rgba(255,255,255,.94);color:#5a6a86;border-radius:16px;padding:5px 9px;font-size:11px;font-weight:600}
 .mm-mods button.on{background:#3665f3;border-color:#3665f3;color:#fff}
@@ -7490,117 +6567,6 @@ try{
 console.log('[434] 导图 v2（模块分簇）已加载');
 })();
 </script>
-<!-- ================= 计算题判分 + 综合自测过滤 ================= -->
-<!-- 贴在文件最末尾 -->
-<script>
-(function(){
-'use strict';
-var X = window.IMX434;
-if(!X) return;
-if(X._calcFix) return; X._calcFix = 1;
-
-var DKEY = 'imx434_daily';
-function todayStr(){
-  var d = new Date();
-  return d.getFullYear() + '-' + ('0'+(d.getMonth()+1)).slice(-2) + '-' + ('0'+d.getDate()).slice(-2);
-}
-function daily(){
-  try{
-    var o = JSON.parse(localStorage.getItem(DKEY) || '{}');
-    if(o.date !== todayStr()) o = {date:todayStr(), pass:{}, gain:{}};
-    o.pass = o.pass || {}; o.gain = o.gain || {};
-    return o;
-  }catch(e){ return {date:todayStr(), pass:{}, gain:{}}; }
-}
-
-/* ---------- 1. 修回 t08 计算子卡 ---------- */
-for(var i=0;i<DATA.length;i++){
-  if(DATA[i].id === 't08s3') DATA[i].ty = '计算';
-  if(DATA[i].ty === '母卡' && !DATA[i].ty0) DATA[i].ty0 = '母卡';
-}
-try{ if(typeof renderTree === 'function') renderTree(); }catch(e){}
-
-/* ---------- 2. 计算题判分 ---------- */
-function nums(s){
-  var m = String(s || '').match(/-?\d+(?:\.\d+)?/g) || [];
-  var out = [];
-  for(var i=0;i<m.length;i++){
-    var n = parseFloat(m[i]);
-    if(isNaN(n)) continue;
-    if(n >= 1900 && n <= 2100) continue; // 年份不算
-    out.push(n);
-  }
-  return out;
-}
-function calcScore(user, k){
-  var ref = nums(k.a || '');
-  var usr = nums(user || '');
-  if(!ref.length) return null;
-
-  var hit = [], miss = [];
-  ref.forEach(function(n){
-    var ok = false;
-    for(var i=0;i<usr.length;i++){
-      var tol = Math.max(0.01, Math.abs(n) * 0.01);
-      if(Math.abs(usr[i] - n) <= tol){ ok = true; break; }
-    }
-    if(ok) hit.push(String(n)); else miss.push(String(n));
-  });
-
-  var tokens = ['=', '÷', '×', '%', '/'];
-  var f = 0;
-  tokens.forEach(function(t){ if(String(user).indexOf(t) >= 0) f++; });
-  var formulaRate = f / tokens.length;
-  var numericRate = hit.length / ref.length;
-
-  var rate = 0.6 * numericRate + 0.4 * formulaRate;
-  if(String(user).replace(/\s/g,'').length < 6) rate = 0;
-
-  return {
-    rate: Math.min(1, Math.max(0, rate)),
-    hit: hit, miss: miss, hasKw: true,
-    calc: true, numericRate: numericRate, formulaRate: formulaRate
-  };
-}
-
-var oldScore = X.score;
-if(typeof oldScore === 'function'){
-  X.score = function(user, k){
-    var normal = oldScore.apply(this, arguments); // 保留 LAST 捕获
-    if(k && (k.ty === '计算' || k.ty0 === '计算')){
-      var r = calcScore(user, k);
-      if(r) return r;
-    }
-    return normal;
-  };
-}
-
-/* ---------- 3. 综合自测过滤今天已过的卡 ---------- */
-document.addEventListener('click', function(e){
-  var b = e.target && e.target.closest ? e.target.closest('#imxPanel [data-all]') : null;
-  if(!b) return;
-
-  var p = daily();
-  var desc = Object.getOwnPropertyDescriptor(X.C, 'kps');
-  try{
-    Object.defineProperty(X.C, 'kps', {
-      configurable: true,
-      get: function(){
-        return (DATA || []).filter(function(k){
-          return k.ty !== '母卡' && !p.pass[k.id];
-        });
-      }
-    });
-  }catch(err){}
-
-  setTimeout(function(){
-    try{ if(desc) Object.defineProperty(X.C, 'kps', desc); }catch(err){}
-  }, 0);
-}, true);
-
-console.log('[434] 计算题判分 + 综合自测过滤 已生效');
-})();
-</script>
 <!-- ================= P2 补库 · 10 张 ================= -->
 <!-- 贴在文件最末尾 -->
 <script>
@@ -7671,259 +6637,6 @@ try{
 console.log('[434] P2 已入库：10 条，总数 ' + DATA.length);
 })();
 </script>
-<!-- ================= 强模型 + 周报 + 错因诊断 ================= -->
-<!-- 贴在文件最末尾 -->
-<script>
-(function(){
-'use strict';
-var X = window.IMX434;
-if(!X) return;
-if(X._aiPro) return; X._aiPro = 1;
-
-var AI = 'imx434_ai_cfg';
-
-function load(){
-  try{ return JSON.parse(localStorage.getItem(AI) || '{}') || {}; }catch(e){ return {}; }
-}
-function save(c){ try{ localStorage.setItem(AI, JSON.stringify(c)); }catch(e){} }
-
-/* ---------- 1. 迁移过期模型名 ---------- */
-(function migrate(){
-  var c = load();
-  var changed = false;
-  if(!c.base){ c.base = 'https://api.deepseek.com/v1'; changed = true; }
-  if(!c.model || c.model === 'deepseek-chat' || c.model === 'deepseek-reasoner'){
-    c.model = 'deepseek-v4-pro';
-    changed = true;
-  }
-  if(changed) save(c);
-})();
-
-/* ---------- 2. 调用 ---------- */
-function parseJSON(s){
-  try{ return JSON.parse(s); }catch(e){}
-  var m = String(s).match(/\{[\s\S]*\}|\[[\s\S]*\]/);
-  if(m){ try{ return JSON.parse(m[0]); }catch(e){} }
-  throw new Error('AI 返回格式看不懂');
-}
-async function chat(messages, maxTokens){
-  var c = load();
-  if(!c.key) throw new Error('还没配置 API Key');
-  var base = (c.proxy || c.base || 'https://api.deepseek.com/v1').replace(/\/+$/,'');
-  var url = /\/chat\/completions$/.test(base) ? base : base + '/chat/completions';
-
-  var ctrl = new AbortController();
-  var timer = setTimeout(function(){ ctrl.abort(); }, 120000);
-  try{
-    var r = await fetch(url, {
-      method:'POST',
-      headers:{'Content-Type':'application/json','Authorization':'Bearer ' + c.key},
-      body: JSON.stringify({
-        model: c.model || 'deepseek-v4-pro',
-        messages: messages,
-        temperature: 0.3,
-        max_tokens: maxTokens || 1600,
-        stream: false
-      }),
-      signal: ctrl.signal
-    });
-    clearTimeout(timer);
-    if(!r.ok){
-      var t = await r.text();
-      throw new Error('API ' + r.status + '：' + String(t).slice(0,160));
-    }
-    var j = await r.json();
-    var msg = j.choices && j.choices[0] && j.choices[0].message;
-    return msg ? (msg.content || msg.reasoning_content || '') : '';
-  }catch(e){
-    clearTimeout(timer);
-    if(e.name === 'AbortError') throw new Error('请求超时（强模型可能较慢，稍后再试）');
-    if(e instanceof TypeError) throw new Error('直连失败：多半是浏览器跨域，需要填代理地址');
-    throw e;
-  }
-}
-
-/* ---------- 3. 统计 ---------- */
-function findCard(id){
-  for(var i=0;i<DATA.length;i++){ if(DATA[i].id === id) return DATA[i]; }
-  return null;
-}
-function weekStats(){
-  var s = null; try{ s = Store.state; }catch(e){}
-  var logs = (s && s.log) ? s.log : [];
-  var from = Date.now() - 7*86400000;
-  var week = logs.filter(function(l){ return l && l.t >= from; });
-
-  var total = week.length;
-  var ok = 0, byDay = {}, wrong = {};
-  week.forEach(function(l){
-    if(l.ok) ok++;
-    var d = new Date(l.t);
-    var key = (d.getMonth()+1) + '/' + d.getDate();
-    byDay[key] = (byDay[key] || 0) + 1;
-    if(!l.ok) wrong[l.id] = (wrong[l.id] || 0) + 1;
-  });
-
-  var weak = Object.keys(wrong).sort(function(a,b){ return wrong[b]-wrong[a]; }).slice(0,8).map(function(id){
-    var k = findCard(id);
-    return {id:id, title:k ? k.t : id, times: wrong[id]};
-  });
-
-  return {
-    total: total,
-    correctRate: total ? Math.round(ok/total*100) : 0,
-    days: byDay,
-    weak: weak,
-    wrongTotal: total - ok
-  };
-}
-
-/* ---------- 4. 周报 / 错因 ---------- */
-function report(mode){
-  var c = load();
-  if(!c.key){ X.toast('先去 AI → 设置填 Key'); return; }
-  var st = weekStats();
-
-  X.openShell('wide');
-  X._panelKind = 'ai';
-  var p = document.getElementById('imxPanel');
-  p.innerHTML = '<div class="imx-h"><div><b>' + (mode === 'week' ? '本周周报' : '错因诊断') + '</b>'
-    + '<div class="imx-sub">模型：' + X.esc(c.model || 'deepseek-v4-pro') + '</div></div>'
-    + '<button class="imx-x" data-x="1">×</button></div>'
-    + '<div class="imx-body"><div id="aiRep"><div class="imx-tip">AI 分析中…</div></div>'
-    + '<div class="imx-row"><button class="imx-btn ghost" data-back="1">返回 AI</button></div></div>';
-  p.querySelector('[data-x]').onclick = X.close;
-  p.querySelector('[data-back]').onclick = X.openAI;
-
-  var data = {
-    统计区间: '最近7天',
-    总作答次数: st.total,
-    正确率: st.correctRate + '%',
-    每日作答: st.days,
-    错误次数: st.wrongTotal,
-    反复错的考点: st.weak
-  };
-
-  var sys = '你是434国际商务考研学习教练。说话具体、不空泛，不闲聊。只输出纯文本，不要markdown。';
-  var user;
-  if(mode === 'week'){
-    user = '这是学生最近7天的数据：' + JSON.stringify(data) +
-      '\n请写一份周报，分五段，每段一行：' +
-      '\n1. 本周完成了多少、正确率如何；' +
-      '\n2. 最薄弱的三个考点（只能用“反复错的考点”里的名字，不要编造）；' +
-      '\n3. 这三类错误分别更像概念混淆、记不牢、还是不会用；' +
-      '\n4. 下周每天先做什么（具体到动作，不要“多复习”这种空话）；' +
-      '\n5. 一句严厉的提醒（如果正确率低于60%或作答次数少于20，要更重）。';
-  }else{
-    user = '这是学生最近7天反复错的考点：' + JSON.stringify(st.weak) +
-      '\n请做错因诊断，分四段：' +
-      '\n1. 把每个考点归到“概念混淆 / 记忆不牢 / 不会应用 / 审题问题”中的一类；' +
-      '\n2. 每类给一个典型表现；' +
-      '\n3. 给出对应的纠正动作（背什么、做什么题、怎么自测）；' +
-      '\n4. 下周优先处理哪三个。' +
-      '\n不要编造没有给出的考点。';
-  }
-
-  chat([{role:'system',content:sys},{role:'user',content:user}], 1800).then(function(txt){
-    document.getElementById('aiRep').innerHTML =
-      '<div class="imx-ref"><label>' + (mode === 'week' ? '本周周报' : '错因诊断') + '</label>'
-      + '<p style="white-space:pre-wrap">' + X.esc(txt) + '</p></div>';
-  }).catch(function(e){
-    document.getElementById('aiRep').innerHTML =
-      '<div class="imx-ref"><label>失败</label><p>' + X.esc(e.message) + '</p></div>';
-  });
-}
-
-/* ---------- 5. 在 AI 面板里加模型选择和周报入口 ---------- */
-function inject(){
-  var body = document.querySelector('#imxPanel .imx-body');
-  if(!body) return;
-  if(!body.querySelector('[data-act="gen"]')) return; // 只在 AI 主菜单
-  if(document.getElementById('aiModelRow')) return;
-
-  var c = load();
-  var row = document.createElement('div');
-  row.id = 'aiModelRow';
-  row.style.marginTop = '10px';
-  row.innerHTML = '<div class="ai-lb" style="margin-top:0">模型</div>'
-    + '<div style="display:flex;gap:6px">'
-    + '<select id="aiModelSel" class="ai-in" style="flex:1;height:40px">'
-    + '<option value="deepseek-v4-pro">DeepSeek V4 Pro（强，推荐）</option>'
-    + '<option value="deepseek-flash">DeepSeek V4.1 Flash（快）</option>'
-    + '</select>'
-    + '<button class="imx-btn ghost" id="aiModelRefresh" style="flex:none;padding:0 10px;font-size:12px">刷新</button>'
-    + '</div>';
-
-  var tip = body.querySelector('.imx-tip');
-  if(tip) body.insertBefore(row, tip); else body.appendChild(row);
-
-  var sel = document.getElementById('aiModelSel');
-  var known = ['deepseek-v4-pro','deepseek-flash'];
-  if(known.indexOf(c.model || '') < 0 && c.model){
-    var opt = document.createElement('option');
-    opt.value = c.model; opt.textContent = c.model;
-    sel.appendChild(opt);
-  }
-  sel.value = c.model || 'deepseek-v4-pro';
-  sel.onchange = function(){
-    var nc = load(); nc.model = this.value; save(nc);
-    X.toast('已切换模型：' + this.value);
-  };
-
-  document.getElementById('aiModelRefresh').onclick = async function(){
-    var btn = this;
-    btn.disabled = true; btn.textContent = '…';
-    try{
-      var cc = load();
-      var base = (cc.proxy || cc.base || 'https://api.deepseek.com/v1').replace(/\/+$/,'');
-      var url = /\/models$/.test(base) ? base : base + '/models';
-      var r = await fetch(url, {headers:{'Authorization':'Bearer ' + cc.key}});
-      if(!r.ok) throw new Error('HTTP ' + r.status);
-      var j = await r.json();
-      var ids = (j.data || []).map(function(m){ return m.id; }).filter(Boolean);
-      if(!ids.length) throw new Error('没有返回模型');
-      var keep = sel.value;
-      sel.innerHTML = '';
-      ids.forEach(function(id){
-        var o = document.createElement('option');
-        o.value = id; o.textContent = id;
-        sel.appendChild(o);
-      });
-      sel.value = ids.indexOf(keep) >= 0 ? keep : ids[0];
-      var nc = load(); nc.model = sel.value; save(nc);
-      X.toast('已找到 ' + ids.length + ' 个模型');
-    }catch(e){
-      X.toast('拉取失败：' + e.message);
-    }
-    btn.disabled = false; btn.textContent = '刷新';
-  };
-
-  var extra = document.createElement('div');
-  extra.style.display = 'flex';
-  extra.style.gap = '8px';
-  extra.style.marginTop = '8px';
-  extra.innerHTML = '<button class="imx-btn ghost" id="aiWeek" style="flex:1">本周周报</button>'
-    + '<button class="imx-btn ghost" id="aiDiag" style="flex:1">错因诊断</button>';
-  body.appendChild(extra);
-
-  document.getElementById('aiWeek').onclick = function(){ report('week'); };
-  document.getElementById('aiDiag').onclick = function(){ report('diag'); };
-}
-
-/* 包一层：AI 面板渲染后注入 */
-if(typeof X.openAI === 'function' && !X.openAI.__aiPro){
-  var oldOpen = X.openAI;
-  X.openAI = function(){
-    var r = oldOpen.apply(this, arguments);
-    setTimeout(inject, 0);
-    return r;
-  };
-  X.openAI.__aiPro = 1;
-}
-
-console.log('[434] 强模型 + 周报 + 错因诊断 已加载');
-})();
-</script>
 <!-- ================= 修进度口径 + 综合自测稳定过滤 ================= -->
 <!-- 贴在文件最末尾 -->
 <script>
@@ -7932,20 +6645,6 @@ console.log('[434] 强模型 + 周报 + 错因诊断 已加载');
 var X = window.IMX434;
 if(!X) return;
 if(X._fix13) return; X._fix13 = 1;
-
-var DKEY = 'imx434_daily';
-function todayStr(){
-  var d = new Date();
-  return d.getFullYear() + '-' + ('0'+(d.getMonth()+1)).slice(-2) + '-' + ('0'+d.getDate()).slice(-2);
-}
-function daily(){
-  try{
-    var o = JSON.parse(localStorage.getItem(DKEY) || '{}');
-    if(o.date !== todayStr()) o = {date:todayStr(), pass:{}, gain:{}};
-    o.pass = o.pass || {}; o.gain = o.gain || {};
-    return o;
-  }catch(e){ return {date:todayStr(), pass:{}, gain:{}}; }
-}
 
 /* ---------- 1. 统计口径：母卡不计，只算子卡/普通卡 ---------- */
 function fixedStats(){
@@ -8038,7 +6737,7 @@ try{
 
       if(!testFiltering) return list;
 
-      var p = daily();
+      var p = X.daily();
       return (list || []).filter(function(k){
         return k && k.ty !== '母卡' && !p.pass[k.id];
       });
@@ -8061,120 +6760,1551 @@ try{ if(X.refreshDock) X.refreshDock(); }catch(e){}
 console.log('[434] 进度口径已修正，母卡不再重复计数');
 })();
 </script>
-<!-- ================= 修复 AI 精批“格式看不懂” ================= -->
-<!-- 贴在文件最末尾 -->
+
+<!-- ================= 434 整书贯通与强制记忆引擎（4级大纲 + 连坐 + 多米诺 + AI时政） ================= -->
 <script>
 (function(){
 'use strict';
 var X = window.IMX434;
-if(!X) return;
-if(X._aiFix2) return; X._aiFix2 = 1;
+if(!X || !X.C) return;
+if(X._sysV2) return; X._sysV2 = 1;
 
-function normContent(msg){
-  if(!msg) return '';
-  var c = msg.content;
-  if(Array.isArray(c)){
-    c = c.map(function(p){ return (p && (p.text || p.content)) || ''; }).join('');
-  }
-  c = String(c == null ? '' : c);
-  var r = String(msg.reasoning_content || '');
-
-  if(!c.trim() && r) c = r;
-  c = c.replace(/```json/gi, '').replace(/```/g, '').trim();
-
-  if(c.indexOf('{') < 0 && c.indexOf('[') < 0 && r){
-    c = r.replace(/```json/gi, '').replace(/```/g, '').trim();
-  }
-  return c;
-}
-
-var rawFetch = window.fetch;
-if(typeof rawFetch === 'function' && !rawFetch.__aiFix2){
-  window.fetch = async function(input, init){
-    var url = typeof input === 'string' ? input : ((input && input.url) || '');
-    var isChat = url.indexOf('/chat/completions') >= 0;
-
-    if(isChat && init && typeof init.body === 'string'){
-      try{
-        var b = JSON.parse(init.body);
-        if(!b.max_tokens || b.max_tokens < 3000) b.max_tokens = 4000;
-        init = Object.assign({}, init, {body: JSON.stringify(b)});
-      }catch(e){}
-    }
-
-    var res = await rawFetch.call(this, input, init);
-    if(!isChat || !res || !res.ok) return res;
-
-    try{
-      var clone = res.clone();
-      var j = await clone.json();
-      var msg = j && j.choices && j.choices[0] && j.choices[0].message;
-
-      if(msg){
-        var c = normContent(msg);
-        msg.content = c;
-        j._imx_content = c;
-
-        try{
-          localStorage.setItem('imx434_ai_last', JSON.stringify({
-            t: Date.now(),
-            model: j.model || '',
-            finish: (j.choices[0].finish_reason || ''),
-            content: c
-          }));
-        }catch(e){}
-        try{ console.log('[434][AI raw]', c); }catch(e){}
+/* ==================================================================
+   1. P3 山大历年高频缺失真题补库（12条） + 统一金融第5章
+   ================================================================== */
+(function patchData(){
+  try{
+    if(!Array.isArray(DATA)) return;
+    for(var i=0;i<DATA.length;i++){
+      if(DATA[i] && DATA[i].m === 2 && (DATA[i].ch === '第5章 外汇业务' || DATA[i].ch === '第5章 外汇风险')){
+        DATA[i].ch = '第5章 外汇业务与风险';
       }
-
-      return new Response(JSON.stringify(j), {
-        status: 200,
-        headers: {'Content-Type': 'application/json'}
-      });
-    }catch(e){
-      return res;
     }
+    var has = {};
+    DATA.forEach(function(k){ if(k && k.id) has[k.id] = 1; });
+    var EXTRA = [
+      {id:'pd01',m:2,ch:'第6章 国际金融市场',t:'离岸美元与欧洲离岸中心',lv:'S',ty:'论述',src:'2025真题',
+       q:'离岸市场与离岸美元是什么？从地理历史分析欧洲成为交易中心的原因，并从制度角度说明离岸市场的优劣势',
+       a:'①概念：离岸市场是金融机构在境外进行的国际金融交易市场；离岸美元（欧洲美元）是存放并交易于美国境外银行体系的美元。\n②欧洲成为交易中心原因：地理上连接美洲与亚洲，时区衔接全天候交易；历史上伦敦、法兰克福等金融基础设施完善、法律稳定，加之冷战时期苏联东欧美元外存与美国Q条例利率管制催化。\n③制度优势：监管成本低、无存款准备金与利率上限约束、税收优惠、融资灵活。\n④制度劣势：监管透明度低、风险跨境传染性强、易滋生避税与洗钱风险，削弱本国货币政策独立性。'},
+      {id:'pd02',m:2,ch:'第8章 国际金融危机',t:'滞胀',lv:'A',ty:'名解',src:'2024真题',
+       q:'滞胀（停滞性通货膨胀）',
+       a:'滞胀是指经济停滞（高失业、低增长）与通货膨胀（物价持续普遍上涨）同时并存的宏观经济现象。\n成因：总供给冲击（如能源价格飙升、供应链中断）、长期宽松政策引发的通胀预期固化或结构性失衡。\n政策困境：扩张性政策会加剧通胀，紧缩性政策会加重衰退，传统凯恩斯需求管理失灵，需配合供给侧改革。'},
+      {id:'pd03',m:2,ch:'第8章 国际金融危机',t:'菲利普斯曲线',lv:'A',ty:'简答',src:'2024真题',
+       q:'菲利普斯曲线的类型与政策含义',
+       a:'①短期菲利普斯曲线：向右下方倾斜，反映通胀率与失业率之间存在短期交替（反向变动）关系，政策上可通过容忍一定通胀降低失业。\n②附加预期菲利普斯曲线（弗里德曼）：π＝πe－ε(u－u*)，工人与企业关注实际工资，通胀预期上升会使曲线右上移。\n③长期菲利普斯曲线：位于自然失业率处的垂线，表明长期内通胀与失业不存在替代关系，扩张性需求政策长期只会推高通胀而无法降低失业。'},
+      {id:'pd04',m:2,ch:'第8章 国际金融危机',t:'费雪效应与债务-通缩螺旋',lv:'S',ty:'论述',src:'2024真题',
+       q:'用费雪债务-通缩螺旋机制分析经济下行与日本经验，并给出政策制定者的应对措施',
+       a:'①核心机制（欧文·费雪）：繁荣期过度负债→冲击来临导致债务人恐慌抛售资产还债→资产与商品价格下跌（通缩）→货币实际购买力上升，导致实际债务负担不降反升→企业与居民继续缩表抛售→价格进一步下跌与产出萎缩，形成“过度负债↔通缩”恶性循环。\n②日本经验：1990年代泡沫破裂后，资产价格暴跌但名义债务刚性，企业转向“债务最小化”而非利润最大化（资产负债表衰退），陷入长期通缩。\n③政策应对：①果断实施扩张性货币政策（降息、量化宽松QE、前瞻指引）打破通缩预期；②积极财政政策托底总需求、修复私人资产负债表；③及时处置银行不良资产、推进债务重组与结构性改革。'},
+      {id:'pd05',m:0,ch:'第4章 区域一体化与 WTO',t:'中国设立自贸试验区的意义',lv:'S',ty:'简答',src:'2024真题',
+       q:'中国设立自由贸易试验区的意义',
+       a:'①贸易枢纽效应：发挥商品集散与转口优势，提升贸易便利化水平，扩大外贸规模并优化结构。\n②制度型开放试验田：对标CPTPP/DEPA等高标准经贸规则，先行先试外资准入负面清单、跨境服务贸易与数字贸易规则，形成可复制推广的经验。\n③引资引技与产业升级：营造市场化、法治化、国际化营商环境，吸引高质量FDI与跨国公司地区总部。\n④人才集聚与就业拉动：在金融、航运、数字贸易等领域创造高层次就业机会，增强区域辐射带动作用。'},
+      {id:'pd06',m:2,ch:'第6章 国际金融市场',t:'国际信托投资的特点',lv:'A',ty:'简答',src:'2023真题',
+       q:'简述国际信托投资的特点',
+       a:'①服务对象的广泛性：既服务企业也服务个人，兼顾公益与私益；业务覆盖信托贷款、融资租赁、代理、担保、债券发行与咨询。\n②业务方式的灵活性：可结合贷款、股权投资、租赁等多种工具，横跨直接金融与间接金融、本币与外币、境内与跨境业务，适应性强。\n③财产独立性与风险隔离：受托资产独立于受托人固有财产，利于跨境资产配置与长期资本运作。'},
+      {id:'pd07',m:2,ch:'第7章 汇率与货币体系',t:'国际金融机构的功能',lv:'A',ty:'简答',src:'2023真题',
+       q:'简述国际金融机构（IMF/世界银行等）的主要功能',
+       a:'①促进国际与区域经济金融合作，推动经济一体化与政策协调。\n②制定并维护共同的货币金融规则，稳定汇率秩序，保障国际货币体系运转并促进贸易投资增长。\n③提供多边协商平台，组织成员国共同商讨并应对国际金融重大危机与改革议题。\n④提供长短期资金融通：如IMF提供短期流动性救助缓解国际收支危机，世界银行提供长期低息贷款支持发展中国家基建与改革。'},
+      {id:'pd08',m:2,ch:'第7章 汇率与货币体系',t:'欧洲货币一体化理论与实践',lv:'S',ty:'论述',src:'2023真题',
+       q:'论述欧洲货币一体化的理论基础与发展实践',
+       a:'①理论基础：蒙代尔、麦金农等提出的最适度通货区理论（OCA），主张具备要素自由流动、经济高度开放、产品多样化、通胀率趋近与财政转移机制的国家适合实行单一货币。\n②发展实践四阶段：\n  1）前奏（1945-1961）：欧洲支付同盟与《欧洲货币协定》，解决战后“美元荒”。\n  2）第一阶段（1962-1974）：《维尔纳计划》建立“蛇形浮动汇率机制”，因石油危机与美元危机受挫。\n  3）第二阶段（1975-1987）：建立欧洲货币体系（EMS），创设欧洲货币单位（ECU）与汇率机制（ERM）。\n  4）第三阶段（1989至今）：《马斯特里赫特条约》确立趋同标准与时间表，1999年欧元诞生、欧洲央行成立，2002年欧元现金流通。\n③评价与挑战：降低交易成本与汇率风险，但统一货币政策与分散财政政策错配，易引发欧债危机。'},
+      {id:'pd09',m:1,ch:'第3章 跨国公司',t:'跨国公司的子公司',lv:'A',ty:'名解',src:'2022真题',
+       q:'跨国公司的子公司（及与分公司的区别）',
+       a:'子公司是跨国公司母公司通过股权参与（控股或全资）在东道国依法登记设立的独立法人实体。\n特征：拥有独立名称、章程、资产与法人资格，独立承担有限责任并独立纳税。\n与分公司区别：分公司不是独立法人，不独立承担债务责任，由母公司承担连带责任，盈亏可并入母公司合并纳税。'},
+      {id:'pd10',m:2,ch:'第6章 国际金融市场',t:'股票市场国际化的主要体现',lv:'A',ty:'简答',src:'2022真题',
+       q:'股票市场国际化的主要体现',
+       a:'①股票发行国际化：企业跨国上市（IPO）或通过存托凭证（如ADR、GDR）在境外资本市场筹资。\n②股票交易国际化：境外投资者通过QFII/RQFII、沪深港通等机制跨境买卖股票，交易时间与清算跨时区联动。\n③市场参与者国际化：跨国投资银行、主权财富基金、全球养老金等机构投资者在全球配置权益资产。\n④监管与信息披露标准趋同：会计准则（IFRS）与跨境证券监管合作逐步接轨。'},
+      {id:'pd11',m:2,ch:'第8章 国际金融危机',t:'亚洲货币危机的宏观经济因素',lv:'S',ty:'简答',src:'2022真题',
+       q:'简述1997年亚洲货币危机爆发的宏观经济因素',
+       a:'①宏观经济结构失衡：东南亚经济长期过热、地产与股市泡沫掩盖产业升级不足，银行不良资产高企。\n②外资与外债结构不合理：过度依赖短期外债，期限错配与货币错配严重，外汇储备难以覆盖短期偿债压力。\n③僵化的盯住美元汇率制：美元升值导致泰铢等高估，经常账户逆差扩大，成为国际游资狙击靶点。\n④金融监管不力且过早开放资本项目：国内金融体系脆弱时盲目放松资本管制，放大国际游资冲击。'},
+      {id:'pd12',m:3,ch:'第4章 商务环境与文化',t:'欧美产品责任法的差异',lv:'A',ty:'简答',src:'2017真题',
+       q:'简述美国和欧盟在产品责任法方面的主要差异',
+       a:'①受害人范围：美国《统一产品责任示范法》保护范围广（自然人或实体，含精神损害）；欧盟《产品责任指令》主要限于私人消费者人身及500欧元以上个人财产损害。\n②归责与免责：欧美均采严格责任（无过错责任），但美国各州免责侧重共同过失、原告自担风险与不当使用；欧盟指令明确规定6项生产者免责事由（含发展风险抗辩）。\n③诉讼时效：美国一般为产品出厂后10-15年；欧盟为知道损害起3年，且自投入流通起最长10年。\n④赔偿范围：美国支持物质、精神及高额惩罚性赔偿；欧盟不含惩罚性赔偿，且允许成员国设最高赔偿限额。'}
+    ];
+    var added = 0;
+    EXTRA.forEach(function(item){
+      if(!has[item.id]){ DATA.push(item); has[item.id] = 1; added++; }
+    });
+    if(added){
+      try{ if(typeof renderTree === 'function') renderTree(); }catch(e){}
+      try{ if(typeof updateHeader === 'function') updateHeader(); }catch(e){}
+    }
+  }catch(e){ console.warn('[434-sys] patchData:', e); }
+})();
+
+/* ==================================================================
+   2. 全书 4 级逻辑骨架（4 模块 -> 22 章 -> 逻辑组块 -> 考点）
+   ================================================================== */
+var MOD_NAMES = ['国际贸易', '国际投资', '国际金融', '商务运营'];
+var CHAPTER_BLUEPRINT = {
+  '0|第1章 国际贸易理论': {
+    line: '为什么发生贸易？从生产率(绝对/比较) → 要素禀赋(H-O/推论/里昂惕夫) → 不完全竞争与规模经济(新贸易) → 企业异质性(新新贸易) ＋ 贸易保护理论',
+    groups: [
+      {name:'古典与新古典贸易理论', ids:['t01','t02','t03','t04','ta05','ta06','ta07','pa06','pa07']},
+      {name:'现代新贸易与新新贸易理论', ids:['t05','t06','ta02','ta03','ta04','t07','pa08','pa09']},
+      {name:'贸易利益、增长与保护理论', ids:['ta01','ta08','ta09','ta10','ta11','ta12','ta13','ta14','ta15','ta16']}
+    ]
+  },
+  '0|第2章 贸易政策与壁垒': {
+    line: '政府如何干预贸易？关税制度与福利效应 → 非关税壁垒 → 贸易救济与摩擦 → 出口鼓励与特区管制',
+    groups: [
+      {name:'关税制度与经济效应', ids:['t08','t16','ta32','ta33','ta34','pa01','pa02','pa03','pc09','pc10']},
+      {name:'非关税壁垒与新壁垒', ids:['t09','t10','t11','ta35','ta36','ta37','ta38','ta39','ta40','pa04','pa05']},
+      {name:'贸易救济、摩擦与知识产权', ids:['t12','t15','ta41','ta42','ta44','pa10','pa11','pa12','pa13']},
+      {name:'出口鼓励、特区与管制', ids:['t13','t14','ta43','ta45','ta46','ta47','ta48','ta49','ta50']}
+    ]
+  },
+  '0|第3章 货物与服务贸易': {
+    line: '贸易形态演进：传统货物/加工贸易 → 服务贸易与外包 → 技术贸易与工程劳务 → 数字贸易与跨境电商',
+    groups: [
+      {name:'服务贸易与服务外包', ids:['t17','t18','ta26','ta27']},
+      {name:'加工、技术与工程劳务贸易', ids:['ta25','ta28','ta29','ta30','pc06','pc07']},
+      {name:'数字贸易与新业态', ids:['ta31','pc08']}
+    ]
+  },
+  '0|第4章 区域一体化与 WTO': {
+    line: '全球治理双轨制：区域一体化理论与实践(欧盟/RCEP/CPTPP/自贸试验区) ＋ 多边贸易体制(WTO/GATS/原则)',
+    groups: [
+      {name:'区域一体化形式与理论', ids:['t19','t20','ta51','ta52','ta53','ta54','ta55','pc03']},
+      {name:'区域实践与中国开放', ids:['ta56','ta57','ta58','pd05','pc04','pc05','t24','ta59','ta60']},
+      {name:'WTO 多边体制与规则', ids:['t21','t22','t23','ta61','ta62','ta63']}
+    ]
+  },
+  '0|第5章 国际分工与世界市场': {
+    line: '底层概念地基：国际分工演进 → 世界市场与国际价值 → 贸易统计口径(贸易值/量/依存度/差额)',
+    groups: [
+      {name:'国际分工与世界市场价格', ids:['ta17','ta18','ta19','pb01','pb02']},
+      {name:'国际贸易分类与统计指标', ids:['ta20','ta21','ta22','ta23','ta24','pc01','pc02']}
+    ]
+  },
+  '1|第1章 FDI 与跨国公司理论': {
+    line: '为什么企业要出海建厂？发达国家主流理论(垄断优势/内部化/OLI) → 日系与发展中国家理论(小岛清/投资周期/诱发组合/中国OFDI)',
+    groups: [
+      {name:'发达国家主流 FDI 理论', ids:['i01','i02','i05','ia25','ia01','ia02','ia03']},
+      {name:'日系与发展中国家理论', ids:['i03','i04','ia11','ia12','ia13','ia14','pa20']}
+    ]
+  },
+  '1|第2章 FDI 类型与决策': {
+    line: '出海怎么落地？FDI 动机类型(水平/垂直) → 选址与时机 → 进入模式(绿地 vs 并购 / 独资 vs 合资 vs 非股权)',
+    groups: [
+      {name:'FDI 核心类型与动机', ids:['i06','i07','ia19']},
+      {name:'选址、时机与进入模式决策', ids:['pa14','pa15','pa16','pa17','pa18']},
+      {name:'具体载体：绿地/并购/合资/独资/非股权', ids:['i08','i09','i10','i11','ia20','ia21','ia22']}
+    ]
+  },
+  '1|第3章 跨国公司': {
+    line: '跨国公司内部治理：特征与母子公司法律关系 → 战略联盟与全球战略 → 公司内贸易与转移定价 → 投资保险',
+    groups: [
+      {name:'组织特征、母子公司与度量', ids:['i12','i13','i14','pd09','ia17','ia18','pa19']},
+      {name:'全球战略、联盟与公司内贸易', ids:['ia08','ia09','ia10','i16','pb03','pb04','i15']}
+    ]
+  },
+  '1|第4章 母国与东道国效应': {
+    line: '双向博弈：对母国产业升级 vs 空心化 ＋ 对东道国资本技术外溢 ＋ 政府规制与议价能力',
+    groups: [
+      {name:'母国与东道国双向效应', ids:['i17','ia15','ia16']},
+      {name:'政府行为与议价博弈', ids:['pb05','pb06']}
+    ]
+  },
+  '1|第5章 投资环境与风险管理': {
+    line: '投前体检：国际投资环境与国家风险 → 四大评估方法(冷热/等级评分/道氏/富兰德)',
+    groups: [
+      {name:'投资环境与国家风险', ids:['ia23','ia24']},
+      {name:'投资环境评估方法', ids:['ia04','ia05','ia06','ia07']}
+    ]
+  },
+  '2|第1章 国际收支': {
+    line: '国家对外账本：平衡表结构 → 失衡类型 → 自动调节与三大理论(弹性/马歇尔-勒纳&J曲线/吸收/货币) → 调节政策',
+    groups: [
+      {name:'国际收支平衡表与账户结构', ids:['f01','fa01','fa02','fa03','fa04']},
+      {name:'调节理论（弹性/吸收/货币）与政策', ids:['f02','fa05','fa06','fa07','fa08','fa09']}
+    ]
+  },
+  '2|第2章 国际储备': {
+    line: '国家应急钱包：储备构成与清偿能力 → SDR → 需求决定与管理',
+    groups: [
+      {name:'国际储备、SDR 与需求管理', ids:['f03','fa10','fa11','fa12']}
+    ]
+  },
+  '2|第3章 汇率制度': {
+    line: '百年汇率制度演进：金本位 → 布雷顿森林(特里芬难题) → 牙买加体系 → 固定 vs 浮动选择与自由兑换',
+    groups: [
+      {name:'国际汇率制度演变史', ids:['fa13','f04','f05','fa14']},
+      {name:'固定 vs 浮动与制度选择', ids:['f06','fa15','fa32']}
+    ]
+  },
+  '2|第4章 外汇与汇率': {
+    line: '汇率是什么、由什么决定？标价与多维汇率(实际/有效/复汇率) → 影响因素 → 汇率决定理论(PPP/利率平价/资产市场/超调)',
+    groups: [
+      {name:'汇率概念、标价与分类', ids:['f08','fa16','fa17','fa18','fa19','fa20','fa21','fa22']},
+      {name:'汇率变动因素与决定理论', ids:['f07','f09','f10','fa29','fa30','fa31']}
+    ]
+  },
+  '2|第5章 外汇业务与风险': {
+    line: '外汇实战与避险：即远期/期货/期权/掉期/套汇套利 → 三大外汇风险与对冲管理',
+    groups: [
+      {name:'外汇衍生工具与套汇套利', ids:['f12','fa23','fa24','fa25','fa26','fa27','fa28']},
+      {name:'外汇风险识别与管理防范', ids:['f11']}
+    ]
+  },
+  '2|第6章 国际金融市场': {
+    line: '全球资本流转池：离岸市场与欧洲美元 → 货币/信贷/债券/股票/信托五大子市场',
+    groups: [
+      {name:'离岸金融市场与欧洲美元', ids:['f13','f14','pd01','fa33','fa34']},
+      {name:'债券、信贷、股票与信托市场', ids:['f15','f16','fa35','pb07','pb08','pd06','pd10']}
+    ]
+  },
+  '2|第7章 汇率与货币体系': {
+    line: '开放宏观政策协调：内外均衡冲突(米德冲突/蒙代尔三角) → 最优货币区与欧元实践 → 国际金融机构与人民币改革国际化',
+    groups: [
+      {name:'内外均衡冲突与政策搭配', ids:['f19','f20','fa42']},
+      {name:'货币一体化、国际机构与人民币', ids:['f18','pd08','fa39','fa41','pd07','f17','fa40']}
+    ]
+  },
+  '2|第8章 国际金融危机': {
+    line: '危机传导与改革：货币/债务危机与亚洲危机成因 → 宏观失衡(滞胀/菲利普斯/费雪债务通缩) → 金融创新与体系改革',
+    groups: [
+      {name:'货币危机、主权债务与亚洲危机', ids:['f21','fa36','fa37','fa38','pd11']},
+      {name:'宏观危机传导机制与体系改革', ids:['pd02','pd03','pd04','pb09','pb10']}
+    ]
+  },
+  '3|第1章 国际营销': {
+    line: '产品怎么卖到全球？STP(细分/目标市场/定位) → 标准化 vs 差异化 → 4P(定价/渠道/整合传播)',
+    groups: [
+      {name:'STP 战略与标准/差异化选择', ids:['o01','o02','o03','oa10','oa11']},
+      {name:'国际 4P：定价、渠道与传播', ids:['o04','oa12','oa13','oa14','oa15','oa16']}
+    ]
+  },
+  '3|第2章 供应链': {
+    line: '全球价值链运转：全球价值链与微笑曲线 → 供应链协同(信息技术/JIT/牛鞭效应) → 国际物流、逆向物流与断链风险',
+    groups: [
+      {name:'全球价值链与供应链管理', ids:['o05','o06','oa20','oa21','pb15','pb16']},
+      {name:'国际物流、JIT 与逆向物流', ids:['oa17','oa18','oa19']}
+    ]
+  },
+  '3|第3章 国际会计与税收': {
+    line: '跨国账务与税务筹划：跨国会计差异与国际财务 → 重复征税/税收饶让/避税与离岸公司 → 负面清单',
+    groups: [
+      {name:'跨国会计与国际财务管理', ids:['oa22','pb11','pb12']},
+      {name:'国际税收筹划与准入规则', ids:['o07','oa23','oa24','oa25','oa26']}
+    ]
+  },
+  '3|第4章 商务环境与文化': {
+    line: '跨国经营软约束：霍夫斯泰德文化维度与跨文化冲突 → 政治风险与伦理 → 国际商法(两大法系与欧美产品责任法)',
+    groups: [
+      {name:'文化维度与跨文化管理', ids:['oa01','oa02','oa03','oa04','oa05','oa06']},
+      {name:'政治风险、商业伦理与国际商法', ids:['oa07','oa08','oa09','pb13','pb14','pd12']}
+    ]
+  }
+};
+
+/* ==================================================================
+   3. 全书强关联知识图谱（系统串背 cluster + 孪生辨析 twin + 连坐链 chain + 时政锚点 topic）
+   ================================================================== */
+var GRAPH = {
+  t01: {cluster:['t02','t03'], twin:{id:'t02', q:'绝对优势与比较优势最核心的衡量标准区别是什么？（劳动绝对成本 vs 机会成本）'}, chain:['t02','t03'], topic:'中美制造业效率比较与产能出海'},
+  t02: {cluster:['t01','t03','t04'], twin:{id:'t03', q:'比较优势和 H-O 理论解释贸易来源的根本差异是什么？（技术/劳动生产率差异 vs 要素禀赋差异）'}, chain:['t03','t04','t06'], topic:'全球产业转移与比较优势动态演进'},
+  t03: {cluster:['t04','ta05','ta06','ta07'], twin:{id:'t04', q:'H-O 预测美国应出口资本密集品，为什么里昂惕夫实证结果相反？'}, chain:['t04','ta05','ta06','i03'], topic:'中国从劳动密集向资本技术密集出口升级'},
+  t04: {cluster:['t03','t05','t06'], twin:{id:'t03', q:'里昂惕夫之谜如何动摇了 H-O 理论并催生人力资本与新贸易理论？'}, chain:['t05','t06','ta02'], topic:'高技术研发与人力资本对中美贸易结构的影响'},
+  t05: {cluster:['t06','ta02','i01'], twin:{id:'i02', q:'产品生命周期理论如何同时解释国际贸易和对外直接投资（FDI）？'}, chain:['i06','i03'], topic:'新能源与消费电子产业链梯度转移（欧美→日韩→中国→东南亚）'},
+  t06: {cluster:['ta02','pa08','t05'], twin:{id:'t03', q:'产业内贸易与产业间贸易分别由什么驱动？（规模经济+产品差异化 vs 要素禀赋差异）'}, chain:['ta02','pa08','i06'], topic:'中欧新能源汽车与高端装备双向贸易'},
+  t07: {cluster:['ta12','ta13','pa01'], twin:{id:'ta12', q:'战略性贸易政策（寡头+规模经济+利润转移）和传统幼稚产业保护有何不同？'}, chain:['t12','pa10','t21'], topic:'欧美芯片法案/新能源汽车补贴竞争与反补贴摩擦'},
+  ta03:{cluster:['t06','ta02','pa14'], twin:{id:'t02', q:'波特钻石模型四大决定因素相比比较优势理论多了哪些动态维度？'}, chain:['pa14','i02','o05'], topic:'中国新能源汽车全产业链集群竞争优势'},
+  t08: {cluster:['pa01','pa02','pa03','t16'], twin:{id:'t16', q:'名义保护率只看成品关税，为什么有效保护率可能远高于甚至低于名义税率？'}, chain:['pa01','pa02','t09','i06'], topic:'美国对华加征301/对等关税与零部件关税阶梯效应'},
+  t09: {cluster:['t10','t11','ta39','pa05'], twin:{id:'t08', q:'相比关税，非关税壁垒为什么更具隐蔽性、歧视性和限制确定性？'}, chain:['t10','t11','ta39','pa10'], topic:'欧美技术标准与碳壁垒对我国出口的隐性限制'},
+  t10: {cluster:['pa04','ta35','ta36'], twin:{id:'t08', q:'大国/小国背景下，进口配额和等价关税在价格上涨后的弹性与租金归属上有何区别？'}, chain:['pa04','t09'], topic:'农产品与关键矿产进出口配额管理'},
+  t11: {cluster:['ta40','ta39','t09'], twin:{id:'ta39', q:'绿色贸易壁垒（如欧盟CBAM碳关税）如何以环保名义形成贸易限制？'}, chain:['ta40','pa11','o05'], topic:'欧盟CBAM碳边境调节机制正式实施对中国钢铁/铝/新能源出口的冲击'},
+  t12: {cluster:['t15','ta41','ta42','ta44'], twin:{id:'t15', q:'反倾销、反补贴针对不公平贸易，保障措施针对什么？（进口激增导致的公平贸易严重损害）'}, chain:['ta41','ta42','ta44','pa11'], topic:'欧盟对华电动汽车反补贴调查与多国对华钢铁反倾销'},
+  t13: {cluster:['ta45','ta46','t14'], twin:{id:'ta46', q:'卖方信贷和买方信贷的贷款对象分别是谁？'}, chain:['ta46','pc07'], topic:'“一带一路”大型成套设备与基建出口信贷支持'},
+  t14: {cluster:['ta51','t20','t19'], twin:{id:'ta51', q:'自由贸易区和关税同盟最关键的一处区别是什么？（是否对外实行统一关税 + 原产地规则）'}, chain:['ta51','t20','pc10'], topic:'RCEP与自贸协定原产地累积规则助力企业降本'},
+  t17: {cluster:['ta26','ta27','t18','t23'], twin:{id:'ta27', q:'服务贸易四种模式（跨境交付/境外消费/商业存在/自然人流动）各举一例？'}, chain:['t18','t23','ta31'], topic:'中国跨境数字服务、云计算与跨境电商出海'},
+  t19: {cluster:['t20','ta51','pc03','ta56'], twin:{id:'t21', q:'区域经济一体化（排他性优惠）与 WTO 多边最惠国原则是冲突还是互补？'}, chain:['t20','ta51','ta56','pc05'], topic:'RCEP深化实施与中国申请加入CPTPP/DEPA'},
+  t20: {cluster:['ta51','t19','pc10'], twin:{id:'ta51', q:'什么时候关税同盟的贸易创造大于贸易转移？（成员间竞争性强、对外关税低、规模大）'}, chain:['ta51','ta56','i06'], topic:'RCEP生效后中日韩东盟供应链重组（贸易创造 vs 转移）'},
+  t21: {cluster:['t22','ta61','t23','pa12'], twin:{id:'t22', q:'最惠国待遇（国与国平等）和国民待遇（外国货与本国货进门后平等）区别在哪？'}, chain:['t22','ta61','pa10'], topic:'WTO上诉机构停摆危机与多边贸易体制改革'},
+  t22: {cluster:['ta61','t21','ta43'], twin:{id:'ta61', q:'最惠国待遇有哪些核心例外？（区域一体化、普惠制、国家安全例外）'}, chain:['ta61','t19'], topic:'单边关税加征与WTO最惠国原则冲突'},
+  t23: {cluster:['t17','t21','ta31'], twin:{id:'t17', q:'GATS下哪些是普遍义务（最惠国/透明度），哪些是具体承诺义务（市场准入/国民待遇）？'}, chain:['ta31','t17'], topic:'跨境数据流动与全球数字服务贸易规则谈判'},
+  ta56:{cluster:['pc05','t20','pd05','ta60'], twin:{id:'pc05', q:'RCEP 与 CPTPP 在成员构成、标准门槛（劳工/国企/数字）上有何显著差异？'}, chain:['t20','pd05','o05'], topic:'RCEP原产地累积规则对东盟—中国—日韩制造业的价值链重构'},
+  ta60:{cluster:['pd05','ta59','i07','oa26'], twin:{id:'ta59', q:'投资便利化（简化审批/透明法治）与投资自由化（放宽准入/负面清单）侧重点有何不同？'}, chain:['pd05','oa26','i07'], topic:'WTO《促进发展的投资便利化协定》与中国缩减外资准入负面清单'},
+  pd05:{cluster:['ta58','ta56','ta60','oa26'], twin:{id:'t14', q:'国内自由贸易试验区（境内关外/制度创新）与国际自由贸易区（多国FTA）有何区别？'}, chain:['ta60','oa26','i07'], topic:'中国自贸试验区制度型开放与海南自贸港封关运作'},
+  i01: {cluster:['i02','i05','i03'], twin:{id:'i05', q:'垄断优势论解释“凭什么能出海”，内部化理论解释“为什么不许可而要自己建厂”？'}, chain:['i05','i02','i08'], topic:'中国科技与新能源龙头凭技术/品牌优势出海'},
+  i02: {cluster:['i01','i05','pa14','pa16'], twin:{id:'i01', q:'OLI 折衷范式下，只拥有 O 优势选什么？O+I 选什么？O+I+L 全有才选什么？'}, chain:['i06','i08','i09','pa16'], topic:'比亚迪/宁德时代赴欧洲匈牙利与东南亚建厂的OLI三要素拆解'},
+  i03: {cluster:['i04','ia11','i02'], twin:{id:'i02', q:'小岛清边际产业扩张论（顺贸易、中小企业）和欧美垄断优势论（逆贸易、寡头）核心对立在哪？'}, chain:['i17','i06'], topic:'中国劳动与成熟制造业向东南亚/墨西哥有序梯度转移'},
+  i06: {cluster:['i07','i08','i09','pa14'], twin:{id:'t08', q:'水平型 FDI（绕壁垒/近市场）和垂直型 FDI（切价值链/降成本）动机与贸易关系有何不同？'}, chain:['i08','i09','o05','f11'], topic:'应对欧美关税壁垒下的“中国+1”水平建厂与垂直零部件布局'},
+  i08: {cluster:['i09','pa17','i10','i11'], twin:{id:'i09', q:'绿地投资与跨国并购在速度、风险、品牌渠道获取和文化整合上有何优劣？'}, chain:['i10','oa04','oa08'], topic:'中企海外新能源绿地建厂 vs 欧洲高端制造跨国并购受审'},
+  i09: {cluster:['i08','pa17','ia08'], twin:{id:'i08', q:'为什么跨国并购在东道国更容易触发国家安全审查与跨文化整合失败？'}, chain:['oa04','oa08','pb05'], topic:'欧美外资安全审查（CFIUS）趋严对中国企业海外并购的影响'},
+  i10: {cluster:['i11','i08','ia08'], twin:{id:'i11', q:'合资企业与独资/合作企业在股权结构、技术保密和本土资源借力上如何权衡？'}, chain:['ia08','pb06','oa04'], topic:'海外车企与中国本土合资模式演变与双向技术合作'},
+  i13: {cluster:['i14','pd09','i12','i16'], twin:{id:'pd09', q:'跨国公司母公司、子公司（独立法人）与分公司（非独立法人）法律责任有何区别？'}, chain:['i16','pb03','o07'], topic:'跨国科技巨头全球研发布局与跨境公司内贸易'},
+  i17: {cluster:['ia15','ia16','i03'], twin:{id:'ia15', q:'对外直接投资在什么条件下促进母国产业升级，什么条件下引发“产业空心化”？'}, chain:['ia15','ia16','pb05'], topic:'中国制造业出海热潮：产能全球化还是产业空心化？'},
+  f02: {cluster:['fa06','fa07','fa08','fa09'], twin:{id:'f07', q:'为什么本币贬值后贸易收支不是立刻改善而是先恶化（J曲线）？马歇尔-勒纳条件是什么？'}, chain:['t15','fa09','f07'], topic:'日元/人民币汇率波动对出口订单与贸易顺差的滞后效应'},
+  f04: {cluster:['f05','fa13','fa14','f06'], twin:{id:'fa14', q:'布雷顿森林体系“双挂钩”的内在矛盾（特里芬难题）如何导致其瓦解并进入牙买加体系？'}, chain:['f05','fa14','f06','fa40'], topic:'“去美元化”讨论、黄金储备增持与美元霸权新特里芬困境'},
+  f06: {cluster:['fa15','f20','f17'], twin:{id:'f20', q:'在蒙代尔不可能三角下，选择固定汇率制且资本自由流动必须牺牲什么？'}, chain:['f20','f19','f17','pd11'], topic:'香港联系汇率制 vs 日本宽松下的汇率波动与央行干预'},
+  f07: {cluster:['f09','fa30','f10','fa19'], twin:{id:'f09', q:'短期汇率看利率平价与资本流动，长期汇率看购买力平价与国际收支，为什么会“超调”？'}, chain:['f02','f11','f17'], topic:'美联储降息节奏变化引发美元指数与非美货币剧烈波动'},
+  f08: {cluster:['fa21','fa30','f12','fa25'], twin:{id:'fa30', q:'高利率货币在远期市场为什么往往贴水？（无套利利率平价）'}, chain:['fa21','f12','f11'], topic:'中美利差倒挂背景下人民币远期升贴水与企业锁汇成本'},
+  f09: {cluster:['fa30','f10','fa18','fa19'], twin:{id:'fa18', q:'绝对购买力平价与相对购买力平价（通胀率差）的区别及现实偏离原因？'}, chain:['fa18','f07'], topic:'通胀分化背景下各国实际有效汇率偏离分析'},
+  f11: {cluster:['fa23','fa24','fa25','fa26','f12'], twin:{id:'fa23', q:'交易风险（影响现金流）、折算风险（账面报表）和经济风险（长期竞争力）各用什么对冲？'}, chain:['fa23','fa24','fa25','pb11'], topic:'外贸与出海企业如何运用远期结汇、期权和自然对冲应对汇率双向波动'},
+  f12: {cluster:['f08','fa30','fa27'], twin:{id:'fa27', q:'套汇（利用两地即期差价）与抛补套利（利用利差+远期升贴水）有何区别？'}, chain:['fa30','f08'], topic:'日元套息交易（Carry Trade）平仓引发的全球金融市场震荡'},
+  f13: {cluster:['f14','pd01','f15','fa35'], twin:{id:'f15', q:'欧洲债券（境外以第三国货币发行）和外国债券（武士债/扬基债/熊猫债）区别在哪？'}, chain:['f14','pd01','f15','fa40'], topic:'香港离岸人民币中心与中资企业发行点心债/熊猫债热潮'},
+  f14: {cluster:['pd01','f13','oa25'], twin:{id:'pd01', q:'离岸金融市场制度宽松带来高效率的同时，为什么会加剧金融风险与监管套利？'}, chain:['pd01','f21','oa25'], topic:'新加坡/香港/伦敦全球离岸金融中心竞争与跨境监管协作'},
+  pd01:{cluster:['f13','f14','f15'], twin:{id:'f14', q:'欧洲成为离岸美元中心的地理历史动因与制度双刃剑是什么？'}, chain:['f13','f21'], topic:'美欧金融制裁背景下的离岸美元流动性与离岸人民币替代'},
+  f17: {cluster:['fa40','f06','f20'], twin:{id:'fa40', q:'人民币汇率市场化改革（811汇改/一篮子货币）如何与人民币国际化协同推进？'}, chain:['fa40','f20','f02'], topic:'人民币跨境支付系统（CIPS）扩容与大宗商品人民币计价结算'},
+  f18: {cluster:['pd08','f19','f20'], twin:{id:'pd08', q:'欧元区对照蒙代尔最优货币区条件，哪一项最欠缺导致欧债危机？'}, chain:['pd08','fa38','f19'], topic:'欧洲央行货币政策统一性与南欧/北欧成员国财政分化挑战'},
+  pd08:{cluster:['f18','pc04','fa38'], twin:{id:'f18', q:'欧洲货币一体化经历了哪四个关键阶段？（支付同盟→维尔纳→EMS/ECU→欧元）'}, chain:['fa38','f18'], topic:'欧元流通二十余年得失与欧洲主权债务风险治理'},
+  f19: {cluster:['f20','fa42','fa09'], twin:{id:'f20', q:'米德冲突（单一工具难同时兼顾内外均衡）如何通过蒙代尔财政+货币政策搭配化解？'}, chain:['fa42','f20','f06'], topic:'汇率稳定与国内稳增长降息之间的宏观政策两难'},
+  pd04:{cluster:['pd02','pd03','f21','pd11'], twin:{id:'pd02', q:'滞胀（低增长+高通胀）和费雪债务-通缩螺旋（高负债+通缩）在宏观政策应对上有何根本相反？'}, chain:['pd02','pd03','f21'], topic:'日本走出三十年通缩加息转向与全球高债务周期风险'},
+  pd11:{cluster:['f21','fa37','fa38','f06'], twin:{id:'fa38', q:'1997年亚洲货币危机（私人短期外债+僵化盯住汇率）与欧债危机（主权赤字+无独立货币政策）成因有何不同？'}, chain:['f21','fa37','fa38','pb10'], topic:'新兴市场高美元外债在强美元周期下的本币贬值与主权违约风险'},
+  o01: {cluster:['oa11','o03','o02','o04'], twin:{id:'o03', q:'国际 STP 战略里，细分、目标市场选择、定位三步的先后逻辑是什么？'}, chain:['o02','o03','o04'], topic:'中国跨境电商品牌（SHEIN/Temu/安克）的海外目标市场筛选与品牌定位'},
+  o02: {cluster:['o01','o03','oa06','oa12'], twin:{id:'oa06', q:'什么情况下优先用产品标准化（成本/工业品），什么情况下必须差异化（文化/消费品/法规）？'}, chain:['oa06','oa04','o04'], topic:'瑞幸/蜜雪冰城/比亚迪出海的“全球化品牌＋本土化产品”双轨策略'},
+  o05: {cluster:['o06','oa18','pb15','pb16'], twin:{id:'pb15', q:'信息技术（大数据/区块链/物联网）如何缓解供应链中的“牛鞭效应”并提升韧性？'}, chain:['pb15','pb16','oa18','oa20'], topic:'AI与数字化供应链应对红海航运危机及全球断链冲击'},
+  oa06:{cluster:['oa04','oa05','o02','i09'], twin:{id:'oa04', q:'霍夫斯泰德五大文化维度（权力距离/个人主义/不确定性规避等）如何影响跨国并购与营销？'}, chain:['oa04','oa05','o02'], topic:'中企出海欧洲/中东面临的劳工文化、管理风格与本地合规磨合'},
+  oa08:{cluster:['ia24','i15','pb05','pd12'], twin:{id:'i15', q:'面对东道国政治风险（征收/管制/政策突变），跨国公司有哪些事前与事后防范工具？'}, chain:['i15','pb06','i09'], topic:'地缘政治冲突下中企海外资产保护、海外投资保险与合规审查'},
+  o07: {cluster:['oa23','oa24','oa25','i16'], twin:{id:'oa23', q:'避免国际重复征税的免税法、抵免法与税收饶让分别如何运作？'}, chain:['oa23','oa24','i16'], topic:'OECD全球最低企业税（15%支柱二）对跨国公司避税港与转移定价的冲击'}
+};
+
+/* ==================================================================
+   4. 15 组跨 4 模块「多米诺推演台」母事件扳机（离线可练 + AI 严厉判链）
+   ================================================================== */
+var DOMINOES = [
+  {id:'d01', title:'美国对华新能源/制造业加征高额关税', tag:'贸易冲击 → 全链传导',
+   trigger:'美国宣布对华电动汽车、锂电池及光伏产品加征高额301关税与对等关税，并收紧原产地认定。',
+   slots:{0:['t08','pa01','pa02','t12','pc10'], 1:['i06','i08','pa14','oa08'], 2:['f02','f07'], 3:['o05','pb16','oa20']},
+   ref:'①国贸：关税推高名义/有效保护率，引发贸易摩擦与WTO/反补贴博弈，原产地规则堵死转口；②投资：企业为绕开壁垒转向水平型FDI，在欧美/墨西哥/东南亚选址绿地建厂，同时评估东道国政治风险；③金融：顺差承压与汇率波动触发弹性与对冲需求；④运营：全球价值链由效率优先转向近岸化与供应链韧性重构。'},
+  {id:'d02', title:'美联储激进加息与强美元周期', tag:'金融冲击 → 全球外溢',
+   trigger:'美联储持续维持高利率，美元大幅升值，中美利差倒挂，新兴市场面临资本外流与本币贬值压力。',
+   slots:{0:['t15','ta10'], 1:['i07','ia01','ia24'], 2:['f07','fa30','f02','f11','pd11','f19'], 3:['pb11','pb12']},
+   ref:'①金融：利率平价引发资本回流美国、美元升值，新兴市场陷米德冲突/蒙代尔三角两难甚至货币危机；本币贬值后按马歇尔-勒纳与J曲线先恶化后改善贸易收支；②国贸：外币标价出口更具价格优势（外汇倾销效应），但进口原材料变贵拖累贸易条件；③投资：跨国资本回流与东道国国家风险上升；④运营：跨国企业面临严峻外汇交易/折算风险，需远期结汇、期权与国际营运资本对冲。'},
+  {id:'d03', title:'中国新能源车企赴欧洲/东南亚出海建厂', tag:'出海实战 → 4模块全覆盖',
+   trigger:'中国头部新能源车企放弃单一出口模式，决定在匈牙利与泰国投资建设整车及电池生产基地。',
+   slots:{0:['t06','t08','t11'], 1:['i02','i06','i08','i10','pa14'], 2:['f11','f14'], 3:['o01','o02','oa06','o05','o07']},
+   ref:'①国贸：应对欧盟反补贴与绿色/碳壁垒，以本地生产替代出口；②投资：用OLI折衷范式分析（技术/规模O优势+东道国市场与补贴L优势+核心电池I内部化），在绿地投资与合资间权衡；③金融：利用离岸金融市场融资并管理欧元/泰铢汇率风险；④运营：结合霍夫斯泰德文化维度化解跨文化冲突，实施产品本土差异化营销、数字化供应链协同及跨境税务合规。'},
+  {id:'d04', title:'欧盟碳边境调节机制（CBAM 碳关税）实施', tag:'绿色壁垒 → 产业链重塑',
+   trigger:'欧盟正式对进口钢铁、铝、水泥、化肥等高碳产品征收碳关税，要求全生命周期碳足迹核查。',
+   slots:{0:['t11','ta40','t09','t21'], 1:['i06','pa14','i17'], 2:['fa09'], 3:['o05','oa20','pb16']},
+   ref:'①国贸：属于典型绿色贸易壁垒与新型非关税壁垒，可能引发WTO非歧视原则与贸易摩擦争议；②投资：倒逼高耗能企业重新评估选址决策或向低碳能源区开展绿地FDI，带动母国绿色产业升级；③运营：倒逼企业改造全球价值链与绿色供应链，利用信息技术追踪碳排放数据，防范供应链合规断链风险。'},
+  {id:'d05', title:'RCEP 全面深化与中国申请加入 CPTPP', tag:'区域一体化 → 规则重构',
+   trigger:'RCEP 区域原产地累积规则全面落地，同时中国自贸试验区主动对接 CPTPP/DEPA 高标准数字与投资规则。',
+   slots:{0:['t19','t20','ta56','pc05','pc10','pd05','ta31'], 1:['ta60','i06','oa26'], 2:['fa40'], 3:['o05','oa20']},
+   ref:'①国贸：区域内降税与原产地累积规则放大贸易创造效应（警惕贸易转移），推动数字贸易与中国自贸试验区制度型开放；②投资：投资便利化与负面清单缩减吸引区域垂直型FDI与跨国产业链集聚；③金融：区域贸易投资深化助推人民币跨境结算与国际化；④运营：跨国公司按区域最优要素重构亚太供应链布局。'},
+  {id:'d06', title:'欧美收紧外资安全审查（中企海外并购受阻）', tag:'并购受阻 → 战略转向',
+   trigger:'多国以国家安全与关键技术保护为由，否决中国企业对当地半导体与高端制造企业的跨国并购。',
+   slots:{0:['t07','pa12','pa10'], 1:['i09','i08','ia08','pb05','pb06','oa08'], 2:['f16'], 3:['oa04','pd12']},
+   ref:'①投资：并购遇东道国政府干预与国家安全审查（政治风险），跨国公司与东道国政府议价失衡，迫使企业转向绿地投资、非股权战略联盟或非敏感市场；②国贸：伴随技术出口管制与知识产权/337摩擦；③金融：跨境并购银团信贷与担保结构需重组；④运营：强化东道国合规审查、本土法律（含产品责任法）及跨文化公关。'},
+  {id:'d07', title:'全球跨境电商与数字服务贸易爆发', tag:'数字新业态 → 规则与物流',
+   trigger:'中国跨境电商平台与AI/云服务高速出海，但遭遇小额包裹免税取消、数据本地化与知识产权纠纷。',
+   slots:{0:['ta31','pc08','t17','t23','pa12'], 1:['i05','pa16'], 2:['f11','f17'], 3:['o01','o04','o05','oa17','oa24']},
+   ref:'①国贸：重塑服务贸易（跨境交付）与货物碎片化贸易，直面GATS/数字贸易规则、知识产权保护与关税免税门槛收紧；②投资：平台为降本增效在海外建海外仓与本地子公司（内部化与商业存在）；③金融：小额高频多币种结算需要高效外汇风控与跨境支付；④运营：极度依赖海外仓国际物流、柔性供应链、精准STP营销及跨境VAT税务合规。'},
+  {id:'d08', title:'新兴市场高外债叠加本币暴跌（类亚洲危机）', tag:'金融危机 → 跨境经营冲击',
+   trigger:'某东南亚/拉美新兴市场因短期美元外债高企、经常账户逆差，遭国际游资做空，本币暴跌并实施外汇管制。',
+   slots:{0:['ta38','t15'], 1:['ia24','i15','oa08'], 2:['pd11','f21','fa37','f06','pd07'], 3:['pb11','pb12','o07']},
+   ref:'①金融：暴露短期外债错配与僵化汇率漏洞（类似1997亚洲货币危机），触发货币危机并求助IMF短期救助；②国贸：东道国往往启动外汇管制限制进口，本币暴跌改变贸易条件；③投资：国家风险与汇兑限制风险爆发，考验对外投资保险制度；④运营：在当地跨国子公司面临资金无法汇回、严重折算与经济风险，需提前做自然对冲与营运资本保护。'},
+  {id:'d09', title:'OECD 全球最低企业税（15%）落地', tag:'国际税收 → 跨国架构重塑',
+   trigger:'全球百余经济体推进支柱二15%全球最低企业税，严打跨国巨头利用避税港和转移定价转移利润。',
+   slots:{0:['pb03'], 1:['i16','i13','pd09','pa14'], 2:['f14','pd01'], 3:['o07','oa23','oa24','oa25','pb11']},
+   ref:'①运营/财税：直接压缩离岸空壳公司与国际避税空间，重塑跨国国际财务管理与重复征税/税收饶让格局；②投资：跨国公司利用转移定价在母子公司间调剂利润的空间缩小，FDI选址从“逐税而居”转向真实产业生态与区位优势；③金融：部分传统避税型离岸金融中心吸引力面临结构调整。'},
+  {id:'d10', title:'红海航运中断与地缘冲突冲击全球供应链', tag:'物流断链 → 成本与库存',
+   trigger:'关键国际航道受阻，欧亚海运绕行导致运价飙升、交期拉长两周，多家跨国车企因缺件停产。',
+   slots:{0:['ta10','ta18'], 1:['i06','pa14'], 2:['f07','pd02'], 3:['o05','o06','oa17','oa18','pb15','pb16']},
+   ref:'①运营：暴露极端准时制（JIT零库存）的脆弱性，放大牛鞭效应与供应链断链风险，倒逼企业采用“JIT+安全库存”、多源采购与数字化供应链可视化；②投资：推动企业从纯成本导向垂直FDI转向区域化/近岸化水平布局；③金融/宏观：航运成本推高输入型通胀，在增长放缓时加大滞胀风险。'},
+  {id:'d11', title:'香港离岸人民币中心扩张与人民币国际化提速', tag:'货币国际化 → 贸易金融联动',
+   trigger:'人民币在双边贸易结算、离岸点心债发行及多国央行外汇储备中的占比持续提升。',
+   slots:{0:['ta57','ta56'], 1:['i07','pa19'], 2:['f17','fa40','f13','f14','pd01','f15','f03'], 3:['pb11']},
+   ref:'①金融：离岸人民币市场提供融资与流动性池（类似早期欧洲美元逻辑），推动人民币发挥计价、结算与储备货币职能，同时需统筹汇率市场化与蒙代尔三角平衡；②国贸：降低中国及“一带一路”/RCEP伙伴贸易汇兑成本；③投资与运营：支持中国式跨国公司以本币开展对外直接投资与跨境资金池管理，从源头减少美元交易风险。'},
+  {id:'d12', title:'日本走出长期通缩转向加息与套息交易平仓', tag:'债务通缩逆转 → 套利震荡',
+   trigger:'日本结束负利率温和加息，美日利差收窄，全球规模庞大的日元套息交易（Carry Trade）剧烈平仓。',
+   slots:{0:['t15'], 1:['ia01'], 2:['pd04','f12','fa30','f07','f10','f21'], 3:['pb11']},
+   ref:'①金融：从长期费雪债务-通缩螺旋转向正常化，美日利差收窄触发利率平价再定价与汇率短期超调，套利资金平仓抽离全球风险资产引发金融市场剧烈波动；②投资：短期国际间接投资（热钱）快速回流；③运营：有日元负债或对日贸易的跨国企业需及时重置套期保值头寸。'}
+];
+
+/* ==================================================================
+   5. 工具函数 & 持久化状态（挂载到 X.P，自动接入三端云同步）
+   ================================================================== */
+function ensureP(){
+  if(!X.P) X.P = {};
+  if(!X.P.outline) X.P.outline = {};      // { chKey: { best:0..1, last:ts, hits:n, total:n } }
+  if(!X.P.flagged) X.P.flagged = {};      // { cardId: { by:srcId, byTitle:str, t:ts } }
+  if(!X.P.domino) X.P.domino = {};        // { domId: { score:0..100, last:ts } }
+  if(X.P.strictLock === undefined) X.P.strictLock = true;
+  return X.P;
+}
+ensureP();
+
+function cardById(id){
+  for(var i=0;i<DATA.length;i++){ if(DATA[i] && DATA[i].id === id) return DATA[i]; }
+  return null;
+}
+function chKeyOf(k){ return (k.m||0) + '|' + (k.ch||''); }
+
+/* 构建实时 4 级大纲树（包含全部非母卡/普通卡，不漏任何 1 条 DATA） */
+function buildOutlineTree(){
+  var byCh = {};
+  for(var i=0;i<DATA.length;i++){
+    var k = DATA[i];
+    if(!k || k.ty === '子卡' || k.parent) continue; // 大纲层以主考点为单位，清爽不重复
+    var ck = chKeyOf(k);
+    if(!byCh[ck]) byCh[ck] = {key:ck, m:k.m||0, ch:k.ch||'未分类', cards:[]};
+    byCh[ck].cards.push(k);
+  }
+  var chapters = [];
+  Object.keys(byCh).sort(function(a,b){
+    var pa = a.split('|'), pb = b.split('|');
+    if(pa[0] !== pb[0]) return Number(pa[0]) - Number(pb[0]);
+    return pa[1].localeCompare(pb[1], 'zh-CN');
+  }).forEach(function(ck){
+    var obj = byCh[ck];
+    var bp = CHAPTER_BLUEPRINT[ck];
+    var used = {};
+    var groups = [];
+    if(bp && bp.groups){
+      bp.groups.forEach(function(g){
+        var list = [];
+        g.ids.forEach(function(id){
+          var c = cardById(id);
+          if(c && chKeyOf(c) === ck && !used[id]){ used[id] = 1; list.push(c); }
+        });
+        if(list.length) groups.push({name:g.name, cards:list});
+      });
+    }
+    var rest = obj.cards.filter(function(c){ return !used[c.id]; });
+    if(rest.length) groups.push({name: groups.length ? '其他补充考点' : '本章核心考点', cards: rest});
+    chapters.push({
+      key: ck, m: obj.m, modName: MOD_NAMES[obj.m] || '其他', ch: obj.ch,
+      line: (bp && bp.line) ? bp.line : ('掌握 ' + obj.ch + ' 的核心概念、机制与应用'),
+      groups: groups,
+      cards: obj.cards
+    });
+  });
+  return chapters;
+}
+X.buildOutlineTree = buildOutlineTree;
+
+/* 模糊匹配默写输入到考点 */
+function normMatch(s){
+  return String(s||'').toLowerCase()
+    .replace(/[\s\u3000，。、；：？！“”‘’（）()《》【】,.;:!?\-—…·\/]+/g,'');
+}
+function matchCardText(inputTok, card){
+  var u = normMatch(inputTok);
+  if(u.length < 2) return false;
+  var t = normMatch(card.t || '');
+  var q = normMatch(card.q || '');
+  if(!t) return false;
+  if(t.indexOf(u) >= 0 || (u.length >= 3 && u.indexOf(t) >= 0)) return true;
+  if(u.length >= 3 && q.indexOf(u) >= 0) return true;
+  // 常见缩写映射
+  var alias = {
+    'ho':'要素禀赋论ho', 'oli':'国际生产折衷理论oli', 'jit':'准时制生产jit',
+    'sdr':'特别提款权', 'ppp':'购买力平价', 'erp':'名义有效关税率',
+    'j曲线':'马歇尔勒纳条件与j曲线', '马歇尔':'马歇尔勒纳条件与j曲线',
+    'cbam':'碳关税', 'fta':'自由贸易区', 'wto':'wto基本原则',
+    'gats':'gats主要内容', 'oca':'最优货币区', 'fdi':'国际直接投资',
+    'tni':'跨国经营指数', '4p':'营销组合4p', 'stp':'选择国际目标市场的步骤'
   };
-  window.fetch.__aiFix2 = 1;
+  if(alias[u] && (t.indexOf(alias[u]) >= 0 || alias[u].indexOf(t) >= 0)) return true;
+  // 字符重叠度 >= 70%（针对长标题手敲微差）
+  if(u.length >= 4 && t.length >= 4){
+    var hit = 0;
+    for(var i=0;i<u.length;i++){ if(t.indexOf(u.charAt(i)) >= 0) hit++; }
+    if(hit / u.length >= 0.78 && hit / t.length >= 0.5) return true;
+  }
+  return false;
 }
 
-/* 在 AI 面板里加“查看上次原始返回” */
-function injectView(){
-  var body = document.querySelector('#imxPanel .imx-body');
-  if(!body || document.getElementById('aiLastBtn')) return;
-  if(!body.querySelector('[data-act="gen"]')) return;
+/* ==================================================================
+   6. 紧急度 × 系统串背调度器（覆盖 X.buildTasks，最重要最紧急 -> 顺藤摸瓜）
+   ================================================================== */
+var oldBT_sys = X.buildTasks;
+X.buildTasks = function(){
+  ensureP();
+  var all = []; try{ all = DATA || []; }catch(e){}
+  var t = X.today(), p = X.daily();
+  if(!X.P.tasks || X.P.tasks.date !== t) X.P.tasks = {date:t, done:[]};
+  var flagged = X.P.flagged || {};
+  var due = [], freshPool = [];
+  var lvRank = {S:0, A:1, B:2, C:3};
 
-  var b = document.createElement('button');
-  b.className = 'imx-btn ghost';
-  b.id = 'aiLastBtn';
-  b.style.width = '100%';
-  b.style.marginTop = '8px';
-  b.textContent = '查看上次 AI 原始返回';
-  b.onclick = function(){
-    var raw = '';
-    try{ raw = JSON.parse(localStorage.getItem('imx434_ai_last') || '{}').content || ''; }catch(e){}
-    X.openShell('wide');
-    var p = document.getElementById('imxPanel');
-    p.innerHTML = '<div class="imx-h"><b>上次 AI 原始返回</b><button class="imx-x" data-x="1">×</button></div>'
-      + '<div class="imx-body"><div class="imx-ref"><p style="white-space:pre-wrap;font-size:12px">'
-      + X.esc(raw || '还没有记录') + '</p></div>'
-      + '<div class="imx-row"><button class="imx-btn ghost" data-back="1">返回 AI</button></div></div>';
-    p.querySelector('[data-x]').onclick = X.close;
-    p.querySelector('[data-back]').onclick = X.openAI;
-  };
-  body.appendChild(b);
+  for(var i=0;i<all.length;i++){
+    var k = all[i];
+    if(!k || k.ty === '母卡' || p.pass[k.id]) continue;
+    var s = X.st(k.id);
+    if(flagged[k.id]){
+      due.push(k);
+      continue;
+    }
+    if(!s || !s.seen){
+      freshPool.push(k);
+      continue;
+    }
+    if(!s.due || s.due <= Date.now()) due.push(k);
+  }
+
+  // 到期复习排序：连坐急修 > S级 > 权重高
+  due.sort(function(a,b){
+    var fa = flagged[a.id] ? 1 : 0, fb = flagged[b.id] ? 1 : 0;
+    if(fa !== fb) return fb - fa;
+    var la = lvRank[a.lv] != null ? lvRank[a.lv] : 3;
+    var lb = lvRank[b.lv] != null ? lvRank[b.lv] : 3;
+    if(la !== lb) return la - lb;
+    return (X.C.weight(b)||0) - (X.C.weight(a)||0);
+  });
+
+  // 新学排序：最重要最紧急（S级 -> 真题高频 -> 同模块核心）优先，并且选定核心点后立刻紧跟它的系统关联簇！
+  freshPool.sort(function(a,b){
+    var la = lvRank[a.lv] != null ? lvRank[a.lv] : 3;
+    var lb = lvRank[b.lv] != null ? lvRank[b.lv] : 3;
+    if(la !== lb) return la - lb;
+    var sa = (a.src && a.src.indexOf('真题') >= 0) ? 0 : 1;
+    var sb = (b.src && b.src.indexOf('真题') >= 0) ? 0 : 1;
+    if(sa !== sb) return sa - sb;
+    return (a.m||0) - (b.m||0);
+  });
+
+  var quota = X.P.quota || 8;
+  var fresh = [], picked = {};
+  var freshMap = {};
+  freshPool.forEach(function(k){ freshMap[k.id] = k; });
+
+  for(var j=0; j<freshPool.length && fresh.length < quota; j++){
+    var cur = freshPool[j];
+    if(picked[cur.id]) continue;
+    picked[cur.id] = 1;
+    cur._sysReason = (cur.lv === 'S' ? '⚡S级最紧急核心' : '核心新学');
+    fresh.push(cur);
+
+    // 紧跟着挂载它的 1~2 个最强系统关联点（形成系统化串背）
+    var g = GRAPH[cur.id] || (cur.parent && GRAPH[cur.parent]);
+    if(g && g.cluster && fresh.length < quota){
+      var linked = 0;
+      for(var c=0; c<g.cluster.length && fresh.length < quota && linked < 2; c++){
+        var rel = freshMap[g.cluster[c]];
+        if(rel && !picked[rel.id]){
+          picked[rel.id] = 1;
+          rel._sysReason = '🔗系统关联 · 接「' + (cur.t||cur.id) + '」';
+          fresh.push(rel);
+          linked++;
+        }
+      }
+    }
+  }
+  return {due:due, fresh:fresh, done:X.P.tasks.done};
+};
+
+/* ==================================================================
+   7. 错题连坐传染引擎（答错牵连下游/孪生，答对解除警报 + 触发时政提示）
+   ================================================================== */
+function triggerContagion(id){
+  ensureP();
+  var k = cardById(id);
+  if(!k) return;
+  var gid = GRAPH[id] ? id : (k.parent && GRAPH[k.parent] ? k.parent : null);
+  if(!gid) return;
+  var chain = GRAPH[gid].chain || [];
+  var added = [];
+  chain.slice(0, 3).forEach(function(rid){
+    var rk = cardById(rid);
+    if(!rk || rk.id === id) return;
+    // 若是母卡，则连坐它的第一个子卡；否则连坐自身
+    var targetId = rk.ty === '母卡' ? (rid + 's1') : rid;
+    if(!cardById(targetId)) targetId = rid;
+    X.P.flagged[targetId] = {by: id, byTitle: k.t || id, t: Date.now()};
+    added.push((cardById(targetId)||rk).t || targetId);
+  });
+  if(added.length){
+    X.save();
+    try{ X.refreshDock(); }catch(e){}
+    X.toast('⚠️ 错题连坐：已牵连「' + added.slice(0,2).join('、') + '」进急修队列');
+  }
 }
 
-if(typeof X.openAI === 'function' && !X.openAI.__aiFix2){
-  var oldOpen = X.openAI;
-  X.openAI = function(){
-    var r = oldOpen.apply(this, arguments);
-    setTimeout(injectView, 0);
+function clearFlagAndPrompt(id, ok){
+  ensureP();
+  if(ok === false){
+    triggerContagion(id);
+    return;
+  }
+  if(X.P.flagged && X.P.flagged[id]){
+    delete X.P.flagged[id];
+    X.save();
+    try{ X.refreshDock(); }catch(e){}
+    X.toast('✅ 连坐链已修复！');
+  }
+  // 刚掌握核心卡（S/A级或有图谱锚点），底部弹出“趁热出相关时政”轻量提示条
+  var k = cardById(id);
+  if(k && (k.lv === 'S' || GRAPH[id] || (k.parent && GRAPH[k.parent]))){
+    showHotPromptBar(k);
+  }
+}
+
+if(typeof window.answer === 'function' && !window.answer.__sysV2){
+  var oa_sys = window.answer;
+  window.answer = function(id, ok){
+    var r = oa_sys.apply(this, arguments);
+    try{ clearFlagAndPrompt(id, ok); }catch(e){}
     return r;
   };
-  X.openAI.__aiFix2 = 1;
+  window.answer.__sysV2 = 1;
 }
 
-console.log('[434] AI 返回格式修复已加载');
-})();
-</script>
+/* ==================================================================
+   8. 翻卡「三连锁」增强（报坐标 + 术语骨架挖空 + 强关联串背 + 马上出时政）
+   ================================================================== */
+function showHotPromptBar(k){
+  var old = document.getElementById('imxHotBanner');
+  if(old) old.remove();
+  var bar = document.createElement('div');
+  bar.id = 'imxHotBanner';
+  bar.className = 'sys-hotbar';
+  bar.innerHTML = '<span>🔥 刚拿下 <b>' + X.esc(k.t||k.id) + '</b>，趁热来道相关时政微案例？</span>'
+    + '<button class="go">📰 出时政题</button><button class="x">×</button>';
+  document.body.appendChild(bar);
+  bar.querySelector('.go').onclick = function(){ bar.remove(); X.openCurrentAffairs(k); };
+  bar.querySelector('.x').onclick = function(){ bar.remove(); };
+  clearTimeout(X._hotTimer);
+  X._hotTimer = setTimeout(function(){ if(bar.parentNode) bar.remove(); }, 9500);
+}
 
+var COORD_DONE = {};
+function enhanceCard(){
+  var fc = document.getElementById('fc');
+  if(!fc) return;
+  var k = X.currentCard ? X.currentCard() : null;
+  if(!k) return;
+
+  // 清除旧注入
+  ['sysFlagBar','sysCoordBox','sysLinkBox','sysSkelBtn'].forEach(function(id){
+    var el = document.getElementById(id); if(el) el.remove();
+  });
+
+  ensureP();
+  // 1) 连坐预警横幅
+  var fl = X.P.flagged && X.P.flagged[k.id];
+  if(fl){
+    var fb = document.createElement('div');
+    fb.id = 'sysFlagBar'; fb.className = 'sys-flagbar';
+    fb.innerHTML = '⚠️ <b>牵连急修</b>：因你在「' + X.esc(fl.byTitle) + '」卡壳，顺藤摸瓜复核本考点，答对自动解除警报。';
+    fc.insertBefore(fb, fc.firstChild);
+  }
+
+  // 2) 未翻卡时：1秒报坐标（强化整书大纲定位感）
+  var qEl = fc.querySelector('.q');
+  if(!UI.flipped && qEl && !COORD_DONE[k.id]){
+    var chapters = buildOutlineTree();
+    var correctCh = k.ch || '';
+    var distractors = chapters.filter(function(c){ return c.ch !== correctCh; });
+    // 同模块优先选2个，跨模块选1个，更具辨析度
+    var sameMod = distractors.filter(function(c){ return c.m === k.m; });
+    var diffMod = distractors.filter(function(c){ return c.m !== k.m; });
+    var pick = [];
+    sameMod.sort(function(){ return Math.random()-0.5; }).slice(0,2).forEach(function(c){ pick.push(c.ch); });
+    diffMod.sort(function(){ return Math.random()-0.5; }).slice(0, 3 - pick.length).forEach(function(c){ pick.push(c.ch); });
+    var opts = [correctCh].concat(pick).sort(function(){ return Math.random()-0.5; });
+
+    var box = document.createElement('div');
+    box.id = 'sysCoordBox'; box.className = 'sys-coord';
+    box.innerHTML = '<div class="sys-ct">📍 翻卡前 1 秒报坐标：它属于哪一章？</div><div class="sys-copts"></div>';
+    var ow = box.querySelector('.sys-copts');
+    opts.forEach(function(ch){
+      var b = document.createElement('button');
+      b.type = 'button'; b.textContent = ch;
+      b.onclick = function(e){
+        e.stopPropagation();
+        if(ch === correctCh){
+          b.classList.add('ok');
+          COORD_DONE[k.id] = 1;
+          X.toast('📍 坐标正确：' + (MOD_NAMES[k.m]||'') + ' · ' + correctCh);
+          setTimeout(function(){ if(box.parentNode) box.remove(); }, 500);
+        }else{
+          b.classList.add('bad');
+          X.toast('❌ 串章了！它属于「' + correctCh + '」');
+        }
+      };
+      ow.appendChild(b);
+    });
+    qEl.parentNode.insertBefore(box, qEl.nextSibling);
+  }
+
+  // 3) 翻卡后：术语骨架挖空切换 + 顺藤摸瓜强关联区 + 孪生辨析 + 马上出时政
+  var ans = document.getElementById('ans');
+  if(UI.flipped && ans){
+    // 术语骨架切换按钮
+    var sk = document.createElement('button');
+    sk.id = 'sysSkelBtn'; sk.type = 'button'; sk.className = 'sys-skel-btn';
+    sk.textContent = '🦴 仅看术语骨架（主动回忆）';
+    var skOn = false;
+    sk.onclick = function(e){
+      e.stopPropagation();
+      skOn = !skOn;
+      ans.classList.toggle('sys-mask', skOn);
+      sk.textContent = skOn ? '👁️ 显示完整答案' : '🦴 仅看术语骨架（主动回忆）';
+    };
+    ans.parentNode.insertBefore(sk, ans);
+
+    var gid = GRAPH[k.id] ? k.id : (k.parent && GRAPH[k.parent] ? k.parent : null);
+    var g = gid ? GRAPH[gid] : null;
+    var wrap = document.createElement('div');
+    wrap.id = 'sysLinkBox'; wrap.className = 'sys-linkbox';
+
+    var h = '<div class="sys-lh"><span>🧭 归属：' + X.esc((MOD_NAMES[k.m]||'') + ' · ' + (k.ch||'')) + '</span>'
+      + '<button type="button" class="sys-mini" data-act="outline">默写本章大纲</button></div>';
+
+    if(g && g.twin){
+      var tw = cardById(g.twin.id);
+      h += '<div class="sys-twin"><b>⚡ 10秒孪生辨析：</b>' + X.esc(g.twin.q)
+        + (tw ? ' <button type="button" class="sys-jump" data-go="' + X.esc(tw.id) + '">对比看「' + X.esc(tw.t) + '」</button>' : '')
+        + '</div>';
+    }
+
+    var rels = [];
+    if(g){
+      (g.cluster || []).concat(g.chain || []).forEach(function(rid){
+        if(rid !== k.id && rels.indexOf(rid) < 0 && cardById(rid)) rels.push(rid);
+      });
+    }
+    if(rels.length){
+      h += '<div class="sys-rels"><span>🔗 顺藤摸瓜串背：</span>';
+      rels.slice(0,5).forEach(function(rid){
+        var rc = cardById(rid);
+        h += '<button type="button" class="sys-chip" data-go="' + X.esc(rid) + '">' + X.esc(rc.t) + '</button>';
+      });
+      h += '</div>';
+    }
+
+    h += '<div class="sys-acts">'
+      + '<button type="button" class="sys-aihot" data-act="hot">📰 马上出一道相关时政题（AI）</button>'
+      + '<button type="button" class="sys-mini" data-act="domino">🀄 跨模块多米诺推演</button>'
+      + '</div>';
+
+    wrap.innerHTML = h;
+    wrap.onclick = function(e){
+      e.stopPropagation();
+      var go = e.target.closest ? e.target.closest('[data-go]') : null;
+      if(go){
+        var tid = go.getAttribute('data-go');
+        X.C.card(tid);
+        return;
+      }
+      var act = e.target.closest ? e.target.closest('[data-act]') : null;
+      if(!act) return;
+      var a = act.getAttribute('data-act');
+      if(a === 'hot') X.openCurrentAffairs(k);
+      else if(a === 'outline') X.openSys('outline', chKeyOf(k));
+      else if(a === 'domino') X.openSys('domino');
+    };
+    ans.parentNode.appendChild(wrap);
+  }
+}
+
+if(typeof window.renderCard === 'function' && !window.renderCard.__sysV2){
+  var rc_sys = window.renderCard;
+  window.renderCard = function(){
+    var r = rc_sys.apply(this, arguments);
+    setTimeout(enhanceCard, 20);
+    return r;
+  };
+  window.renderCard.__sysV2 = 1;
+}
+if(typeof window.flip === 'function' && !window.flip.__sysV2){
+  var fl_sys = window.flip;
+  window.flip = function(){
+    var r = fl_sys.apply(this, arguments);
+    setTimeout(enhanceCard, 20);
+    return r;
+  };
+  window.flip.__sysV2 = 1;
+}
+
+/* ==================================================================
+   9. AI 实时时政微案例引擎（充分利用 AI 助教 + 严厉模式四段式判分）
+   ================================================================== */
+X.openCurrentAffairs = function(card){
+  var k = card || (X.currentCard && X.currentCard()) || DATA.find(function(x){ return x && x.lv === 'S'; });
+  if(!k) return;
+  var gid = GRAPH[k.id] ? k.id : (k.parent && GRAPH[k.parent] ? k.parent : null);
+  var topic = (gid && GRAPH[gid].topic) ? GRAPH[gid].topic : ('2025-2026年全球经贸格局下与「' + k.t + '」相关的热点事件');
+  var relNames = [];
+  if(gid && GRAPH[gid].chain){
+    GRAPH[gid].chain.forEach(function(id){ var c = cardById(id); if(c) relNames.push(c.t); });
+  }
+
+  X.openShell('wide');
+  X._panelKind = 'sys';
+  var p = document.getElementById('imxPanel');
+  var hasAI = !!(X.ai && X.ai.load && X.ai.load().key);
+
+  var h = '<div class="imx-h"><div><b>📰 时政微案例实战（牵一发而动全身）</b>'
+    + '<div class="imx-sub">核心考点：' + X.esc(k.t) + (relNames.length ? (' · 联动：' + X.esc(relNames.slice(0,2).join(' / '))) : '') + '</div></div>'
+    + '<button class="imx-x" data-x="1">×</button></div>';
+  h += '<div class="imx-body">';
+  h += '<div class="sys-topic"><b>热点方向：</b>' + X.esc(topic) + '</div>';
+  h += '<div id="caCaseBox"><div class="imx-tip">' + (hasAI ? 'AI 助教正在结合最新国际时政编题…' : '还没配置 AI Key：请先去「AI 设置」填入 Key，或先去「多米诺推演台」练习内置 12 组时政母题。') + '</div></div>';
+  h += '<div id="caWork" style="display:none;margin-top:10px">'
+    + '<div class="sys-tpl">四段高分骨架：①定性(用什么理论) → ②理论核心要点 → ③结合材料分析 → ④对策/启示</div>'
+    + '<textarea id="caAns" class="imx-ta" style="min-height:130px" placeholder="按①定性②理论③结合材料④对策分条作答…"></textarea>'
+    + '<div class="imx-row"><button class="imx-btn" id="caSub">提交 AI 严厉阅卷</button>'
+    + '<button class="imx-btn ghost" id="caRegen">换一道时政</button>'
+    + '<button class="imx-btn ghost" id="caOpenDom">转去多米诺推演</button></div>'
+    + '<div id="caRes" style="margin-top:10px"></div></div>';
+  if(!hasAI){
+    h += '<div class="imx-row"><button class="imx-btn" id="caGoAI">去配置 AI Key</button>'
+      + '<button class="imx-btn ghost" id="caGoDom">练内置 12 组时政多米诺</button></div>';
+  }
+  h += '</div>';
+  p.innerHTML = h;
+  p.querySelector('[data-x]').onclick = X.close;
+
+  if(!hasAI){
+    p.querySelector('#caGoAI').onclick = function(){ X.openAI(); };
+    p.querySelector('#caGoDom').onclick = function(){ X.openSys('domino'); };
+    return;
+  }
+
+  var curCase = null;
+  async function genCase(){
+    var box = document.getElementById('caCaseBox');
+    var work = document.getElementById('caWork');
+    var res = document.getElementById('caRes');
+    work.style.display = 'none';
+    if(res) res.innerHTML = '';
+    box.innerHTML = '<div class="imx-tip">AI 正在结合 2025-2026 国际经贸/金融时政命题…</div>';
+    try{
+      var sys = '你是山东大学434国际商务考研命题专家。结合2025-2026年真实且典型的国际经贸/金融/跨国企业热点，围绕指定核心考点及关联知识点命制一道紧贴考研风格的微型材料分析题。只输出JSON，不要markdown。';
+      var usr = '核心考点：' + k.t + '（' + (k.ch||'') + '）\n考点标准要点：' + (k.a||'').slice(0,260)
+        + '\n建议联动考点：' + (relNames.join('、') || '跨章相关理论')
+        + '\n参考时政方向：' + topic
+        + '\n输出JSON：{"title":"新闻案例标题(18字内)","material":"150-220字真实感强的国际商务时政材料","q1":"第1问(结合材料考察核心考点)","q2":"第2问(牵一发而动全身，考察关联考点或对中国企业/政策的启示)","keyPoints":["阅卷必踩点1","必踩点2","必踩点3","必踩点4"]}';
+      var txt = await X.ai.chat([{role:'system',content:sys},{role:'user',content:usr}], 1000);
+      curCase = X.ai.parseJSON(txt);
+      box.innerHTML = '<div class="sys-case"><h4>' + X.esc(curCase.title || '时政微案例') + '</h4>'
+        + '<p class="sys-mat">' + X.esc(curCase.material || '') + '</p>'
+        + '<div class="sys-qs"><div><b>问题 1：</b>' + X.esc(curCase.q1 || '') + '</div>'
+        + '<div><b>问题 2：</b>' + X.esc(curCase.q2 || '') + '</div></div></div>';
+      work.style.display = 'block';
+      document.getElementById('caAns').value = '';
+    }catch(e){
+      box.innerHTML = '<div class="imx-ref"><label>出题失败</label><p>' + X.esc(e.message) + '</p></div>';
+    }
+  }
+
+  document.getElementById('caRegen').onclick = genCase;
+  document.getElementById('caOpenDom').onclick = function(){ X.openSys('domino'); };
+  document.getElementById('caSub').onclick = async function(){
+    if(!curCase) return;
+    var ans = (document.getElementById('caAns').value || '').trim();
+    if(ans.length < 15){ X.toast('别偷懒，至少写 15 字以上要点再交卷！'); return; }
+    var btn = this, out = document.getElementById('caRes');
+    btn.disabled = true; btn.textContent = 'AI 阅卷中…';
+    out.innerHTML = '<div class="imx-tip">AI 正在按四段式阅卷并检查逻辑闭环…</div>';
+    try{
+      var sys = '你是434国际商务考研严厉阅卷老师。按“①理论定性②要点准确③结合材料④跨章融会贯通/对策”打分。只输出JSON，不要markdown。';
+      var usr = '材料：' + curCase.material + '\n问题1：' + curCase.q1 + '\n问题2：' + curCase.q2
+        + '\n参考踩分点：' + (curCase.keyPoints||[]).join('；')
+        + '\n学生作答：' + ans
+        + '\n输出JSON：{"score":0到100整数,"hit":["踩到的点"],"miss":["漏掉的点"],"sample":"150字内高分示范答案","comment":"一针见血的评价与下一步动作"}';
+      var txt = await X.ai.chat([{role:'system',content:sys},{role:'user',content:usr}], 1200);
+      var o = X.ai.parseJSON(txt);
+      var sc = Math.max(0, Math.min(100, parseInt(o.score,10)||0));
+      var g = X.gain ? X.gain(k, sc/100) : 0;
+      if(sc < 55) triggerContagion(k.id);
+      var rh = '<div class="imx-fb"><div class="imx-rate">' + sc + '<small>分</small></div><div>'
+        + '<div style="font:700 14px/1.4 system-ui;color:' + (sc>=70?'#16894b':'#c81e1e') + '">'
+        + (sc>=70 ? '时政应用过关！（熟练度+' + g + '）' : '应用没过关（低于70），已触发关联点预警') + '</div>'
+        + '<div class="imx-sub">AI 四段式严厉批改</div></div></div>';
+      if(o.hit && o.hit.length) rh += '<div class="imx-sec">踩到的点</div><div class="imx-chips">' + o.hit.map(function(x){ return '<span class="imx-chip">' + X.esc(x) + '</span>'; }).join('') + '</div>';
+      if(o.miss && o.miss.length) rh += '<div class="imx-sec">漏掉的点</div><div class="imx-chips">' + o.miss.map(function(x){ return '<span class="imx-chip miss">' + X.esc(x) + '</span>'; }).join('') + '</div>';
+      if(o.comment) rh += '<div class="imx-ref"><label>严厉点评</label><p>' + X.esc(o.comment) + '</p></div>';
+      if(o.sample) rh += '<div class="imx-eg"><label>高分示范骨架</label><p>' + X.esc(o.sample) + '</p></div>';
+      out.innerHTML = rh;
+      if(sc >= 70){ try{ X.chord(); X.confetti(40); }catch(e){} }
+    }catch(e){
+      out.innerHTML = '<div class="imx-ref"><label>阅卷失败</label><p>' + X.esc(e.message) + '</p></div>';
+    }
+    btn.disabled = false; btn.textContent = '提交 AI 严厉阅卷';
+  };
+
+  genCase();
+};
+
+/* ==================================================================
+   10. 整书「贯通作战台」（热力地图 + 强制大纲默写 + 多米诺推演 + AI时政）
+   ================================================================== */
+function chapterHeat(chObj){
+  ensureP();
+  var st = null; try{ st = Store.state.kp || {}; }catch(e){ st = {}; }
+  var total = chObj.cards.length || 1, solid = 0, seen = 0;
+  chObj.cards.forEach(function(k){
+    var s = st[k.id];
+    if(s && s.seen > 0) seen++;
+    if(s && ((s.m||0) >= 3 || s.star)) solid++;
+  });
+  var cardPct = Math.round(solid / total * 100);
+  var outRec = X.P.outline[chObj.key];
+  var outPct = outRec ? Math.round((outRec.best || 0) * 100) : 0;
+  var stale = outRec && outRec.last && (Date.now() - outRec.last) > 10 * 86400000;
+  var effOut = stale ? Math.max(0, outPct - 25) : outPct;
+
+  var cls = 'red', label = '盲区红';
+  if(cardPct >= 75 && effOut >= 80){ cls = 'green'; label = '贯通绿'; }
+  else if(cardPct >= 50 && effOut < 60){ cls = 'orange'; label = '散沙橙(缺大纲)'; }
+  else if(effOut >= 60 && cardPct < 50){ cls = 'yellow'; label = '空壳黄(缺细节)'; }
+  else if(seen > 0){ cls = 'orange'; label = stale ? '失血需复盘' : '进行中'; }
+  return {cardPct:cardPct, outPct:outPct, effOut:effOut, seen:seen, total:total, cls:cls, label:label, stale:stale};
+}
+
+/* 渲染大纲默写核心组件（支持 L1 挖空 / L2 白纸盲默 / L3 全书22章鸟瞰 / 门禁模式） */
+function renderOutlineWriter(container, initChKey, gateMode){
+  var chapters = buildOutlineTree();
+  var curKey = initChKey || (chapters[0] && chapters[0].key);
+  var mode = gateMode ? 'L1' : 'L1'; // L1 | L2 | L3
+  var peekTimer = null;
+
+  function draw(){
+    var chObj = chapters.find(function(c){ return c.key === curKey; }) || chapters[0];
+    var h = '';
+    if(gateMode){
+      h += '<div class="sys-gate-hdr"><b>🔒 每日开机 3 分钟骨架门禁</b>'
+        + '<p>先用大纲默写把已学章节的树干掏出来（召回 ≥ 80% 放行），再背新卡，绝不走马观花！</p></div>';
+    }else{
+      h += '<div class="sys-mbar">'
+        + '<button data-m="L1" class="' + (mode==='L1'?'on':'') + '">L1 挖空脚手架</button>'
+        + '<button data-m="L2" class="' + (mode==='L2'?'on':'') + '">L2 白纸盲默</button>'
+        + '<button data-m="L3" class="' + (mode==='L3'?'on':'') + '">L3 全书22章鸟瞰</button>'
+        + '</div>';
+    }
+
+    if(mode !== 'L3'){
+      h += '<div class="sys-chpick"><select id="sysChSel">';
+      chapters.forEach(function(c){
+        var rec = X.P.outline[c.key];
+        var tag = rec ? (' [' + Math.round((rec.best||0)*100) + '%]') : '';
+        h += '<option value="' + X.esc(c.key) + '"' + (c.key===curKey?' selected':'') + '>'
+          + X.esc(c.modName + ' · ' + c.ch + ' (' + c.cards.length + '条)' + tag) + '</option>';
+      });
+      h += '</select></div>';
+      h += '<div class="sys-line"><b>本章主线：</b>' + X.esc(chObj.line) + '</div>';
+    }
+
+    if(mode === 'L1'){
+      h += '<div class="sys-l1-tree" id="sysL1Tree">';
+      chObj.groups.forEach(function(g, gi){
+        h += '<div class="sys-grp"><div class="sys-gt">' + (gi+1) + '. ' + X.esc(g.name) + ' <em>(' + g.cards.length + '条)</em></div><div class="sys-slots">';
+        g.cards.forEach(function(c){
+          h += '<span class="sys-slot" data-cid="' + X.esc(c.id) + '" data-lv="' + X.esc(c.lv||'B') + '">'
+            + '<i class="lv' + X.esc(c.lv||'B') + '">' + X.esc(c.lv||'B') + '</i> '
+            + '<em class="txt">？ ？ ？</em></span>';
+        });
+        h += '</div></div>';
+      });
+      h += '</div>';
+      h += '<div class="sys-inrow"><input id="sysQuickIn" placeholder="输入考点关键词/简称后回车（如：HO、有效保护率、J曲线，可空格连输）">'
+        + '<button class="imx-btn" id="sysQuickGo">匹配</button></div>';
+      h += '<div class="imx-row" style="margin-top:8px">'
+        + '<span id="sysL1Stat" style="font-size:12.5px;color:#5a6a86;align-self:center">已召回 0 / ' + chObj.cards.length + '（0%）</span>'
+        + '<button class="imx-btn ghost" id="sysPeek">偷看 5 秒（清空重来）</button>'
+        + '<button class="imx-btn" id="sysFinishL1">' + (gateMode ? '检查通关' : '结算并拉漏点进急修') + '</button>'
+        + (gateMode ? '<button class="imx-btn ghost" id="sysSkipGate">今天跳过一次</button>' : '')
+        + '</div>';
+    }else if(mode === 'L2'){
+      h += '<textarea id="sysBlank" class="imx-ta" style="min-height:170px" placeholder="合上书！把「' + X.esc(chObj.ch) + '」的所有逻辑小节和核心考点按行默写出来（支持简称、空格/换行/顿号分隔）…"></textarea>';
+      h += '<div class="imx-row"><button class="imx-btn" id="sysCheckL2">提交双向比对</button>'
+        + '<button class="imx-btn ghost" id="sysPeek2">偷看 5 秒骨架</button></div>';
+      h += '<div id="sysL2Out" style="margin-top:10px"></div>';
+    }else{
+      h += '<div class="sys-line"><b>全书鸟瞰速默：</b>不看目录，默写出整本 434 的 <b>22 个章节标题</b>（4大模块：国贸5章、投资5章、金融8章、运营4章）！</div>';
+      h += '<textarea id="sysBookIn" class="imx-ta" style="min-height:170px" placeholder="一行一章或用空格/逗号分隔，例如：国际贸易理论、贸易政策与壁垒、区域一体化、FDI理论、国际收支、汇率制度…"></textarea>';
+      h += '<div class="imx-row"><button class="imx-btn" id="sysCheckL3">核对全书 22 章目录</button></div>';
+      h += '<div id="sysL3Out" style="margin-top:10px"></div>';
+    }
+
+    container.innerHTML = h;
+
+    // 绑定模式切换与章节选择
+    container.querySelectorAll('[data-m]').forEach(function(b){
+      b.onclick = function(){ mode = this.getAttribute('data-m'); draw(); };
+    });
+    var sel = container.querySelector('#sysChSel');
+    if(sel) sel.onchange = function(){ curKey = this.value; draw(); };
+
+    // L1 逻辑
+    if(mode === 'L1'){
+      var hits = {};
+      var inp = container.querySelector('#sysQuickIn');
+      var statEl = container.querySelector('#sysL1Stat');
+      function updateStat(){
+        var n = Object.keys(hits).length, tot = chObj.cards.length || 1;
+        var pct = Math.round(n / tot * 100);
+        statEl.innerHTML = '已召回 <b style="color:#16894b">' + n + ' / ' + tot + '（' + pct + '%）</b>';
+        return {n:n, tot:tot, pct:pct};
+      }
+      function doMatch(){
+        var raw = (inp.value || '').trim();
+        if(!raw) return;
+        var toks = raw.split(/[\n,，、;；\s]+/).filter(Boolean);
+        var newly = 0;
+        toks.forEach(function(tok){
+          chObj.cards.forEach(function(c){
+            if(hits[c.id]) return;
+            if(matchCardText(tok, c)){
+              hits[c.id] = 1; newly++;
+              var slot = container.querySelector('.sys-slot[data-cid="' + c.id + '"]');
+              if(slot){ slot.classList.add('hit'); slot.querySelector('.txt').textContent = c.t; }
+            }
+          });
+        });
+        inp.value = '';
+        if(newly){ X.beep(880, 0.08, 'triangle', 0.05); updateStat(); }
+        else X.toast('没匹配到本章未点亮的考点，换个关键词试试');
+      }
+      container.querySelector('#sysQuickGo').onclick = doMatch;
+      inp.onkeydown = function(e){ if(e.key === 'Enter'){ e.preventDefault(); doMatch(); } };
+
+      container.querySelector('#sysPeek').onclick = function(){
+        clearTimeout(peekTimer);
+        chObj.cards.forEach(function(c){
+          var slot = container.querySelector('.sys-slot[data-cid="' + c.id + '"]');
+          if(slot && !hits[c.id]){ slot.classList.add('peek'); slot.querySelector('.txt').textContent = c.t; }
+        });
+        X.toast('👀 闪现 5 秒记忆，结束后自动清空重默！');
+        peekTimer = setTimeout(function(){
+          hits = {};
+          chObj.cards.forEach(function(c){
+            var slot = container.querySelector('.sys-slot[data-cid="' + c.id + '"]');
+            if(slot){ slot.classList.remove('hit','peek'); slot.querySelector('.txt').textContent = '？ ？ ？'; }
+          });
+          updateStat();
+          X.toast('已清空，现在靠大脑自己默出来！');
+        }, 5000);
+      };
+
+      container.querySelector('#sysFinishL1').onclick = function(){
+        var st = updateStat();
+        var rate = st.n / st.tot;
+        ensureP();
+        var prev = X.P.outline[chObj.key] || {best:0, last:0};
+        X.P.outline[chObj.key] = {best: Math.max(prev.best||0, rate), last: Date.now(), hits: st.n, total: st.tot};
+
+        // 标红所有漏点，并把漏掉的 S/A 级拉入连坐急修
+        var missSA = [];
+        chObj.cards.forEach(function(c){
+          if(!hits[c.id]){
+            var slot = container.querySelector('.sys-slot[data-cid="' + c.id + '"]');
+            if(slot){ slot.classList.add('miss'); slot.querySelector('.txt').textContent = c.t; }
+            if(c.lv === 'S' || c.lv === 'A'){
+              X.P.flagged[c.id] = {by:'outline', byTitle:'大纲默写漏点·' + chObj.ch, t:Date.now()};
+              missSA.push(c.t);
+            }
+          }
+        });
+
+        if(gateMode){
+          if(st.pct >= 80 || missSA.length === 0){
+            X.P.gateDate = X.today();
+            X.save();
+            X.chord(); X.confetti(60);
+            X.toast('🎉 骨架门禁通关！今日学习已解锁');
+            setTimeout(X.close, 900);
+          }else{
+            X.save();
+            X.toast('召回率 ' + st.pct + '%（未达 80%），漏掉 ' + missSA.length + ' 个 S/A 主干，请看清红字再默或补漏！');
+          }
+        }else{
+          X.save();
+          try{ X.refreshDock(); }catch(e){}
+          X.toast('已记录本章大纲召回率 ' + st.pct + '%' + (missSA.length ? ('，' + missSA.length + ' 个 S/A 漏点已送入今日急修！') : '，满分通关！'));
+          if(st.pct >= 80){ try{ X.chord(); X.confetti(40); }catch(e){} }
+        }
+      };
+
+      var skipBtn = container.querySelector('#sysSkipGate');
+      if(skipBtn) skipBtn.onclick = function(){
+        ensureP();
+        X.P.gateDate = X.today();
+        X.P.gateSkipped = (X.P.gateSkipped || 0) + 1;
+        X.save();
+        X.toast('已跳过今日门禁（已记录，AI 总结会盯你补上）');
+        X.close();
+      };
+    }
+
+    // L2 白纸盲默双向比对
+    if(mode === 'L2'){
+      container.querySelector('#sysPeek2').onclick = function(){
+        var out = container.querySelector('#sysL2Out');
+        out.innerHTML = '<div class="imx-tip">' + chObj.groups.map(function(g,i){
+          return '<b>' + (i+1) + '. ' + X.esc(g.name) + '：</b>' + g.cards.map(function(c){ return X.esc(c.t); }).join(' / ');
+        }).join('<br>') + '</div>';
+        setTimeout(function(){ out.innerHTML = '<div class="imx-tip">5 秒已过，请凭记忆白纸默写！</div>'; }, 5000);
+      };
+      container.querySelector('#sysCheckL2').onclick = function(){
+        var raw = (container.querySelector('#sysBlank').value || '').trim();
+        if(!raw){ X.toast('白纸还是空的，先默写！'); return; }
+        var toks = raw.split(/[\n,，、;；\s]+/).filter(function(x){ return x.length >= 2; });
+        var hit = [], miss = [], wrongCh = [];
+        chObj.cards.forEach(function(c){
+          var ok = toks.some(function(tk){ return matchCardText(tk, c); });
+          if(ok) hit.push(c); else miss.push(c);
+        });
+        // 检测串章错位
+        toks.forEach(function(tk){
+          var inThis = chObj.cards.some(function(c){ return matchCardText(tk, c); });
+          if(!inThis){
+            for(var i=0;i<DATA.length;i++){
+              var d = DATA[i];
+              if(d && !d.parent && chKeyOf(d) !== chObj.key && matchCardText(tk, d)){
+                wrongCh.push({tok:tk, real:d.t, ch:d.ch});
+                break;
+              }
+            }
+          }
+        });
+        var rate = hit.length / (chObj.cards.length || 1);
+        var pct = Math.round(rate * 100);
+        ensureP();
+        var prev = X.P.outline[chObj.key] || {best:0, last:0};
+        X.P.outline[chObj.key] = {best: Math.max(prev.best||0, rate), last: Date.now(), hits: hit.length, total: chObj.cards.length};
+        X.save();
+
+        var oh = '<div class="imx-fb"><div class="imx-rate">' + pct + '<small>%</small></div><div>'
+          + '<div style="font:700 14px/1.4 system-ui;color:' + (pct>=80?'#16894b':'#c81e1e') + '">'
+          + (pct>=80 ? '大纲骨架扎实！' : '大纲存在盲区，建议立刻把红点拉入急修') + '</div>'
+          + '<div class="imx-sub">召回 ' + hit.length + ' / ' + chObj.cards.length + ' 条</div></div></div>';
+        if(hit.length) oh += '<div class="imx-sec">🟢 已成功召回 (' + hit.length + ')</div><div class="imx-chips">'
+          + hit.map(function(c){ return '<span class="imx-chip">' + X.esc(c.t) + '</span>'; }).join('') + '</div>';
+        if(miss.length) oh += '<div class="imx-sec">🔴 遗漏盲区 (' + miss.length + ')</div><div class="imx-chips">'
+          + miss.map(function(c){ return '<span class="imx-chip miss" style="cursor:pointer" data-go="' + X.esc(c.id) + '">' + X.esc((c.lv||'') + '·' + c.t) + '</span>'; }).join('') + '</div>';
+        if(wrongCh.length) oh += '<div class="imx-sec">🟡 串章错位提醒</div><div class="imx-tip">'
+          + wrongCh.slice(0,6).map(function(w){ return '「' + X.esc(w.tok) + '」其实是 <b>' + X.esc(w.real) + '</b>，属于【' + X.esc(w.ch) + '】'; }).join('<br>') + '</div>';
+        if(miss.length){
+          oh += '<div class="imx-row"><button class="imx-btn" id="sysPushMiss">一键把 ' + miss.length + ' 个遗漏点拉入今日急修</button></div>';
+        }
+        var out = container.querySelector('#sysL2Out');
+        out.innerHTML = oh;
+        out.querySelectorAll('[data-go]').forEach(function(el){
+          el.onclick = function(){ X.close(); X.C.card(this.getAttribute('data-go')); };
+        });
+        var pm = out.querySelector('#sysPushMiss');
+        if(pm) pm.onclick = function(){
+          miss.forEach(function(c){
+            X.P.flagged[c.id] = {by:'outline', byTitle:'白纸默写漏点·' + chObj.ch, t:Date.now()};
+          });
+          X.save(); try{ X.refreshDock(); }catch(e){}
+          X.toast('已将 ' + miss.length + ' 个漏点置顶今日急修队列！');
+        };
+      };
+    }
+
+    // L3 全书 22 章鸟瞰速默
+    if(mode === 'L3'){
+      container.querySelector('#sysCheckL3').onclick = function(){
+        var raw = (container.querySelector('#sysBookIn').value || '').trim();
+        if(!raw){ X.toast('请先默写全书章节！'); return; }
+        var toks = raw.split(/[\n,，、;；\s]+/).filter(function(x){ return x.length >= 2; });
+        var hit = [], miss = [];
+        chapters.forEach(function(c){
+          var cleanCh = normMatch(c.ch.replace(/^第\d+章\s*/, ''));
+          var ok = toks.some(function(tk){
+            var u = normMatch(tk.replace(/^第\d+章\s*/, ''));
+            return u.length >= 2 && (cleanCh.indexOf(u) >= 0 || u.indexOf(cleanCh) >= 0);
+          });
+          if(ok) hit.push(c); else miss.push(c);
+        });
+        var pct = Math.round(hit.length / chapters.length * 100);
+        var out = container.querySelector('#sysL3Out');
+        out.innerHTML = '<div class="imx-fb"><div class="imx-rate">' + pct + '<small>%</small></div><div>'
+          + '<div style="font:700 14px/1.4 system-ui;color:' + (pct>=85?'#16894b':'#c81e1e') + '">全书 ' + chapters.length + ' 章目录召回 ' + hit.length + ' 章</div>'
+          + '<div class="imx-sub">目标是 5 分钟内 100% 默出 4 模块 22 章</div></div></div>'
+          + '<div class="imx-sec">🟢 已默出</div><div class="imx-chips">' + hit.map(function(c){ return '<span class="imx-chip">' + X.esc(c.modName + '·' + c.ch) + '</span>'; }).join('') + '</div>'
+          + (miss.length ? ('<div class="imx-sec">🔴 漏掉的章节（点章节去逐章默）</div><div class="imx-chips">' + miss.map(function(c){ return '<span class="imx-chip miss" style="cursor:pointer" data-ch="' + X.esc(c.key) + '">' + X.esc(c.modName + '·' + c.ch) + '</span>'; }).join('') + '</div>') : '');
+        out.querySelectorAll('[data-ch]').forEach(function(el){
+          el.onclick = function(){ curKey = this.getAttribute('data-ch'); mode = 'L1'; draw(); };
+        });
+        if(pct >= 85){ try{ X.chord(); X.confetti(60); }catch(e){} }
+      };
+    }
+  }
+  draw();
+}
+
+/* 贯通作战台主入口 */
+X.openSys = function(tab, param){
+  ensureP();
+  X.openShell('wide');
+  X._panelKind = 'sys';
+  var curTab = tab || 'map';
+  var p = document.getElementById('imxPanel');
+
+  function render(){
+    var flagCnt = Object.keys(X.P.flagged || {}).length;
+    var h = '<div class="imx-h"><div><b>🧭 434 整书贯通作战台</b>'
+      + '<div class="imx-sub">强制大纲默写 · 错题连坐急修(' + flagCnt + ') · 跨模块多米诺 · 实时时政</div></div>'
+      + '<button class="imx-x" data-x="1">×</button></div>';
+    h += '<div class="sys-tabs">'
+      + '<button data-t="map" class="' + (curTab==='map'?'on':'') + '">双维热力大纲</button>'
+      + '<button data-t="outline" class="' + (curTab==='outline'?'on':'') + '">大纲默写台</button>'
+      + '<button data-t="domino" class="' + (curTab==='domino'?'on':'') + '">多米诺推演(' + DOMINOES.length + ')</button>'
+      + '<button data-t="hot" class="' + (curTab==='hot'?'on':'') + '">AI时政实战</button>'
+      + '</div>';
+    h += '<div class="imx-body" id="sysBody"></div>';
+    p.innerHTML = h;
+    p.querySelector('[data-x]').onclick = X.close;
+    p.querySelectorAll('.sys-tabs button').forEach(function(b){
+      b.onclick = function(){ curTab = this.getAttribute('data-t'); param = null; render(); };
+    });
+
+    var body = document.getElementById('sysBody');
+    if(curTab === 'map') renderHeatMap(body);
+    else if(curTab === 'outline') renderOutlineWriter(body, param, false);
+    else if(curTab === 'domino') renderDomino(body, param);
+    else if(curTab === 'hot') renderHotHub(body);
+  }
+
+  function renderHeatMap(body){
+    var chapters = buildOutlineTree();
+    var h = '<div class="sys-ctrl">'
+      + '<label><input type="checkbox" id="sysLockCk"' + (X.P.strictLock!==false?' checked':'') + '> 开启每日开机「3分钟骨架门禁」（强制默大纲再学新卡）</label>'
+      + '<button class="imx-btn ghost" id="sysStartUrgent" style="padding:6px 10px;font-size:12px">⚡ 立刻按紧急度系统串背</button>'
+      + '</div>';
+
+    var flagIds = Object.keys(X.P.flagged || {});
+    if(flagIds.length){
+      h += '<div class="sys-flaglist"><b>⚠️ 当前错题连坐急修队列 (' + flagIds.length + ' 条)：</b><div>';
+      flagIds.forEach(function(id){
+        var c = cardById(id);
+        if(!c) return;
+        h += '<button class="sys-chip warn" data-go="' + X.esc(id) + '">' + X.esc(c.t) + ' <i>← ' + X.esc(X.P.flagged[id].byTitle) + '</i></button>';
+      });
+      h += '</div></div>';
+    }
+
+    [0,1,2,3].forEach(function(mi){
+      var list = chapters.filter(function(c){ return c.m === mi; });
+      h += '<div class="imx-sec">' + MOD_NAMES[mi] + '（' + list.length + ' 章）</div><div class="sys-grid">';
+      list.forEach(function(c){
+        var ht = chapterHeat(c);
+        h += '<div class="sys-chcard ' + ht.cls + '">'
+          + '<div class="sys-chtop"><b>' + X.esc(c.ch) + '</b><span class="sys-tag ' + ht.cls + '">' + ht.label + '</span></div>'
+          + '<div class="sys-chmeta">单卡扎实 ' + ht.cardPct + '% · 大纲盲默 ' + ht.outPct + '% · 共 ' + ht.total + ' 条</div>'
+          + '<div class="sys-chline">' + X.esc(c.line) + '</div>'
+          + '<div class="sys-chbtns">'
+          + '<button data-mo="' + X.esc(c.key) + '">默写本章大纲</button>'
+          + '<button data-st="' + X.esc(c.key) + '">按S级串背本章</button>'
+          + '</div></div>';
+      });
+      h += '</div>';
+    });
+    body.innerHTML = h;
+
+    body.querySelector('#sysLockCk').onchange = function(){
+      X.P.strictLock = this.checked; X.save();
+      X.toast(this.checked ? '🔒 强制骨架门禁已开启' : '骨架门禁已暂停');
+    };
+    body.querySelector('#sysStartUrgent').onclick = function(){
+      var t = X.buildTasks();
+      var q = t.due.concat(t.fresh).map(function(k){ return k.id; });
+      if(!q.length){ X.toast('今日任务已全部清空！'); return; }
+      X.close();
+      if(typeof startQueue === 'function') startQueue(q, '紧急系统串背');
+      else X.C.card(q[0]);
+    };
+    body.querySelectorAll('[data-go]').forEach(function(b){
+      b.onclick = function(){ X.close(); X.C.card(this.getAttribute('data-go')); };
+    });
+    body.querySelectorAll('[data-mo]').forEach(function(b){
+      b.onclick = function(){ curTab = 'outline'; param = this.getAttribute('data-mo'); render(); };
+    });
+    body.querySelectorAll('[data-st]').forEach(function(b){
+      b.onclick = function(){
+        var ck = this.getAttribute('data-st');
+        var chObj = chapters.find(function(x){ return x.key === ck; });
+        if(!chObj) return;
+        var lvRank = {S:0,A:1,B:2,C:3};
+        var q = chObj.cards.slice().sort(function(a,b){ return (lvRank[a.lv]||3)-(lvRank[b.lv]||3); }).map(function(k){ return k.id; });
+        X.close();
+        if(typeof startQueue === 'function') startQueue(q, chObj.ch);
+        else if(q[0]) X.C.card(q[0]);
+      };
+    });
+  }
+
+  function renderDomino(body, domId){
+    var cur = DOMINOES.find(function(d){ return d.id === domId; }) || DOMINOES[0];
+    var h = '<div class="sys-domlist">';
+    DOMINOES.forEach(function(d){
+      var rec = X.P.domino[d.id];
+      h += '<button class="sys-domtab' + (d.id===cur.id?' on':'') + (rec&&rec.score>=70?' pass':'') + '" data-did="' + d.id + '">'
+        + X.esc(d.title) + (rec ? (' · ' + rec.score + '分') : '') + '</button>';
+    });
+    h += '</div>';
+
+    h += '<div class="sys-case"><h4>🀄 扳机事件：' + X.esc(cur.title) + ' <span style="font-weight:400;font-size:12px;color:#5a6a86">(' + X.esc(cur.tag) + ')</span></h4>'
+      + '<p class="sys-mat">' + X.esc(cur.trigger) + '</p></div>';
+
+    h += '<div class="imx-sec">第一步：跨 4 大模块点出被牵动的骨牌（也可直接文字推演）</div>';
+    h += '<div class="sys-slots4">';
+    [0,1,2,3].forEach(function(mi){
+      var ids = cur.slots[mi] || [];
+      h += '<div class="sys-s4col"><b>' + MOD_NAMES[mi] + '</b>';
+      if(!ids.length){ h += '<em>本事件对此模块间接影响</em>'; }
+      else{
+        ids.forEach(function(id){
+          var c = cardById(id);
+          if(c) h += '<label class="sys-dck"><input type="checkbox" value="' + X.esc(id) + '"> ' + X.esc(c.t) + '</label>';
+        });
+      }
+      h += '</div>';
+    });
+    h += '</div>';
+
+    h += '<div class="imx-sec">第二步：用 3~5 句话写出“牵一发而动全身”的因果传导链</div>';
+    h += '<textarea id="domAns" class="imx-ta" style="min-height:115px" placeholder="例如：关税上升导致有效保护率提高 → 企业为绕开壁垒改做水平型FDI（绿地建厂） → 引发跨境汇率交易/折算风险 → 倒逼全球供应链向近岸本土化重构…"></textarea>';
+    h += '<div class="imx-row"><button class="imx-btn" id="domAI">AI 严厉判链（查漏与断链）</button>'
+      + '<button class="imx-btn ghost" id="domShowRef">查看标准传导链</button></div>';
+    h += '<div id="domOut" style="margin-top:10px"></div>';
+    body.innerHTML = h;
+
+    body.querySelectorAll('[data-did]').forEach(function(b){
+      b.onclick = function(){ renderDomino(body, this.getAttribute('data-did')); };
+    });
+    body.querySelector('#domShowRef').onclick = function(){
+      var refIds = [];
+      [0,1,2,3].forEach(function(mi){ (cur.slots[mi]||[]).forEach(function(id){ refIds.push(id); }); });
+      body.querySelector('#domOut').innerHTML = '<div class="imx-eg"><label>跨 4 模块标准传导链</label><p>' + X.esc(cur.ref) + '</p></div>'
+        + '<div class="imx-sec">点击任意骨牌立即回卡精背</div><div class="imx-chips">'
+        + refIds.map(function(id){ var c = cardById(id); return c ? '<span class="imx-chip" style="cursor:pointer" data-go="' + id + '">' + X.esc(c.t) + '</span>' : ''; }).join('')
+        + '</div>';
+      body.querySelectorAll('#domOut [data-go]').forEach(function(el){
+        el.onclick = function(){ X.close(); X.C.card(this.getAttribute('data-go')); };
+      });
+    };
+    body.querySelector('#domAI').onclick = async function(){
+      if(!X.ai || !X.ai.load || !X.ai.load().key){ X.toast('请先去 AI 设置填 Key，或先点「查看标准传导链」'); return; }
+      var ans = (body.querySelector('#domAns').value || '').trim();
+      var checked = [];
+      body.querySelectorAll('.sys-dck input:checked').forEach(function(cb){
+        var c = cardById(cb.value); if(c) checked.push(c.t);
+      });
+      if(ans.length < 15 && checked.length < 2){ X.toast('先勾选骨牌并写出你的因果传导链！'); return; }
+      var btn = this, out = body.querySelector('#domOut');
+      btn.disabled = true; btn.textContent = 'AI 判链中…';
+      out.innerHTML = '<div class="imx-tip">AI 正在核查你的跨模块传导逻辑是否闭环…</div>';
+      try{
+        var sys = '你是434国际商务考研严厉教练。专门批改学生的“跨模块因果推演链”，检查是否把国贸、投资、金融、运营打通，因果是否顺畅，有无漏掉关键骨牌。只输出JSON，不要markdown。';
+        var usr = '扳机事件：' + cur.trigger + '\n标准跨模块传导链：' + cur.ref
+          + '\n学生勾选的骨牌：' + (checked.join('、') || '无')
+          + '\n学生写的传导链：' + ans
+          + '\n输出JSON：{"score":0到100整数,"good":["打通的逻辑"],"broken":["断链或遗漏的关键环节"],"advice":"严厉且具体的修正建议"}';
+        var txt = await X.ai.chat([{role:'system',content:sys},{role:'user',content:usr}], 1100);
+        var o = X.ai.parseJSON(txt);
+        var sc = Math.max(0, Math.min(100, parseInt(o.score,10)||0));
+        X.P.domino[cur.id] = {score: Math.max((X.P.domino[cur.id]&&X.P.domino[cur.id].score)||0, sc), last: Date.now()};
+        if(sc < 65){
+          // 推演没过关，把该事件前 2 个核心 S 级骨牌标连坐急修
+          var pen = [];
+          [0,1,2,3].forEach(function(mi){
+            (cur.slots[mi]||[]).forEach(function(id){
+              var c = cardById(id);
+              if(c && c.lv === 'S' && pen.length < 3){
+                X.P.flagged[id] = {by:cur.id, byTitle:'多米诺断链·' + cur.title.slice(0,10), t:Date.now()};
+                pen.push(c.t);
+              }
+            });
+          });
+        }
+        X.save();
+        var oh = '<div class="imx-fb"><div class="imx-rate">' + sc + '<small>分</small></div><div>'
+          + '<div style="font:700 14px/1.4 system-ui;color:' + (sc>=70?'#16894b':'#c81e1e') + '">'
+          + (sc>=70 ? '整条多米诺链已打通！' : '传导链断裂（<70分），关键薄弱骨牌已拉入连坐急修') + '</div></div></div>';
+        if(o.good && o.good.length) oh += '<div class="imx-sec">打通的逻辑</div><div class="imx-chips">' + o.good.map(function(x){ return '<span class="imx-chip">' + X.esc(x) + '</span>'; }).join('') + '</div>';
+        if(o.broken && o.broken.length) oh += '<div class="imx-sec">断链 / 遗漏环节</div><div class="imx-chips">' + o.broken.map(function(x){ return '<span class="imx-chip miss">' + X.esc(x) + '</span>'; }).join('') + '</div>';
+        if(o.advice) oh += '<div class="imx-ref"><label>严厉点评</label><p>' + X.esc(o.advice) + '</p></div>';
+        oh += '<div class="imx-eg"><label>参考标准传导链</label><p>' + X.esc(cur.ref) + '</p></div>';
+        out.innerHTML = oh;
+        if(sc >= 70){ try{ X.chord(); X.confetti(50); }catch(e){} }
+      }catch(e){
+        out.innerHTML = '<div class="imx-ref"><label>判链失败</label><p>' + X.esc(e.message) + '</p></div>';
+      }
+      btn.disabled = false; btn.textContent = 'AI 严厉判链（查漏与断链）';
+    };
+  }
+
+  function renderHotHub(body){
+    var t = X.buildTasks();
+    var candidates = t.due.concat(t.fresh).slice(0, 10);
+    if(!candidates.length) candidates = DATA.filter(function(k){ return k && k.lv === 'S' && k.ty !== '母卡'; }).slice(0, 10);
+    var h = '<div class="sys-line"><b>学完马上练时政：</b>点击下方任意最紧急/刚学考点，AI 助教立刻结合 2025-2026 最新国际热点为你出题并严厉阅卷！</div>';
+    h += '<div class="sys-hotgrid">';
+    candidates.forEach(function(k){
+      var g = GRAPH[k.id] || (k.parent && GRAPH[k.parent]);
+      h += '<div class="sys-hotcard" data-hk="' + X.esc(k.id) + '">'
+        + '<div><b>' + X.esc(k.t) + '</b> <span class="imx-lv lv' + X.esc(k.lv||'B') + '">' + X.esc(k.lv||'B') + '</span></div>'
+        + '<div class="imx-sub" style="margin:4px 0 0">' + X.esc((g && g.topic) ? g.topic : (k.ch||'')) + '</div></div>';
+    });
+    h += '</div>';
+    body.innerHTML = h;
+    body.querySelectorAll('[data-hk]').forEach(function(el){
+      el.onclick = function(){ X.openCurrentAffairs(cardById(this.getAttribute('data-hk'))); };
+    });
+  }
+
+  render();
+};
+
+/* ==================================================================
+   11. 每日开机「3 分钟骨架门禁」自动检查
+   ================================================================== */
+function checkDailyGate(){
+  ensureP();
+  if(X.P.strictLock === false) return;
+  if(X.P.gateDate === X.today()) return;
+  // 至少学过 5 张卡才启动门禁，避免全新零进度用户被锁死
+  var st = null; try{ st = Store.state.kp || {}; }catch(e){ return; }
+  var learned = Object.keys(st).filter(function(id){ return st[id] && st[id].seen > 0; });
+  if(learned.length < 5) return;
+
+  // 挑一个“已学卡片最多且最久没默大纲”的章节作为今日门禁考题
+  var chapters = buildOutlineTree();
+  var best = null, bestScore = -1;
+  chapters.forEach(function(c){
+    var seenInCh = c.cards.filter(function(k){ return st[k.id] && st[k.id].seen > 0; }).length;
+    if(seenInCh < 2) return;
+    var rec = X.P.outline[c.key];
+    var ageDays = rec && rec.last ? (Date.now() - rec.last) / 86400000 : 30;
+    var score = seenInCh * 2 + ageDays * 1.5 - (rec ? (rec.best||0)*10 : 0);
+    if(score > bestScore){ bestScore = score; best = c; }
+  });
+  if(!best) return;
+
+  X.openShell('wide');
+  X._panelKind = 'sys';
+  var p = document.getElementById('imxPanel');
+  p.innerHTML = '<div class="imx-h"><div><b>🔒 今日骨架门禁 · ' + X.esc(best.modName + ' · ' + best.ch) + '</b></div>'
+    + '<button class="imx-x" data-x="1">×</button></div><div class="imx-body" id="sysGateBody"></div>';
+  p.querySelector('[data-x]').onclick = X.close;
+  renderOutlineWriter(document.getElementById('sysGateBody'), best.key, true);
+}
+
+/* ==================================================================
+   12. 挂载入口（悬浮 Dock + 手机「更多」面板 + 样式）
+   ================================================================== */
+function addSysEntry(){
+  var dock = document.getElementById('imxDock');
+  if(dock && !document.getElementById('imxSysBtn')){
+    var b = document.createElement('button');
+    b.id = 'imxSysBtn';
+    b.textContent = '贯通';
+    b.style.color = '#3665f3';
+    b.style.fontWeight = '700';
+    b.onclick = function(e){ e.stopPropagation(); X.openSys('map'); };
+    dock.insertBefore(b, dock.firstChild);
+  }
+}
+if(window.IMXM && IMXM.sheet && IMXM.sheet.open && !IMXM.sheet._sysWrapped){
+  var osh = IMXM.sheet.open;
+  IMXM.sheet.open = function(){
+    osh.apply(IMXM.sheet, arguments);
+    setTimeout(function(){
+      var body = document.querySelector('#imxSheet .ibody');
+      if(!body || document.getElementById('imxSysSheet')) return;
+      var bb = document.createElement('button');
+      bb.className = 'ibtn'; bb.id = 'imxSysSheet';
+      bb.textContent = '🧭 整书贯通 / 大纲默写 / 多米诺';
+      bb.onclick = function(){ IMXM.sheet.close(); X.openSys('map'); };
+      body.insertBefore(bb, body.firstChild);
+    }, 0);
+  };
+  IMXM.sheet._sysWrapped = 1;
+}
+
+var st = document.createElement('style');
+st.id = 'sysV2Style';
+st.textContent = `
+.sys-tabs{display:flex;gap:6px;padding:10px 18px 0;border-bottom:1px solid #eef1f7;flex-wrap:wrap}
+.sys-tabs button{border:0;background:transparent;padding:8px 12px;font-size:13px;font-weight:600;color:#6b7790;border-bottom:2px solid transparent;cursor:pointer}
+.sys-tabs button.on{color:#3665f3;border-bottom-color:#3665f3}
+.sys-ctrl{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;background:#f5f8ff;border:1px solid #dfe8ff;border-radius:10px;margin-bottom:12px;font-size:12.5px;color:#2c3a57}
+.sys-flaglist{padding:10px 12px;background:#fff5f0;border:1px solid #ffd4be;border-radius:10px;margin-bottom:12px;font-size:12.5px;color:#a63800}
+.sys-flaglist > div{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.sys-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-bottom:14px}
+.sys-chcard{border:1px solid #e6ebf4;border-radius:12px;padding:11px 12px;background:#fff;border-left:4px solid #d1d9e8}
+.sys-chcard.red{border-left-color:#e02424}.sys-chcard.orange{border-left-color:#f59e0b}.sys-chcard.yellow{border-left-color:#eab308}.sys-chcard.green{border-left-color:#16a34a}
+.sys-chtop{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:13px;color:#1f2534}
+.sys-tag{font-size:10.5px;padding:2px 7px;border-radius:10px;font-weight:700;white-space:nowrap}
+.sys-tag.red{background:#fee2e2;color:#b91c1c}.sys-tag.orange{background:#fef3c7;color:#b45309}.sys-tag.yellow{background:#fef9c3;color:#854d0e}.sys-tag.green{background:#dcfce7;color:#15803d}
+.sys-chmeta{font-size:11.5px;color:#6c7890;margin:4px 0}
+.sys-chline{font-size:11.5px;color:#4a5670;line-height:1.5;margin-bottom:8px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sys-chbtns{display:flex;gap:6px}
+.sys-chbtns button{flex:1;border:1px solid #dfe6f3;background:#f8faff;color:#3665f3;border-radius:8px;padding:5px 6px;font-size:11.5px;font-weight:600;cursor:pointer}
+.sys-mbar{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+.sys-mbar button{border:1px solid #dfe6f3;background:#fff;color:#5a6a86;border-radius:18px;padding:5px 12px;font-size:12px;font-weight:600;cursor:pointer}
+.sys-mbar button.on{background:#3665f3;border-color:#3665f3;color:#fff}
+.sys-chpick select{width:100%;height:38px;border:1px solid #dfe6f3;border-radius:10px;padding:0 10px;font-size:13.5px;margin-bottom:10px;background:#fff}
+.sys-line{padding:9px 12px;background:#f4f7fe;border-left:3px solid #3665f3;border-radius:8px;font-size:12.5px;line-height:1.6;color:#2c3a57;margin-bottom:10px}
+.sys-grp{margin-bottom:10px;padding:9px 10px;background:#fafbfe;border:1px solid #ebeef6;border-radius:10px}
+.sys-gt{font-size:12.5px;font-weight:700;color:#24324d;margin-bottom:6px}
+.sys-gt em{font-style:normal;color:#8a96ad;font-weight:500}
+.sys-slots{display:flex;flex-wrap:wrap;gap:6px}
+.sys-slot{display:inline-flex;align-items:center;gap:4px;padding:4px 9px;border-radius:8px;border:1px dashed #c7d2e6;background:#fff;font-size:12px;color:#9aa5ba;transition:.15s}
+.sys-slot i{font-style:normal;font-size:10px;padding:1px 4px;border-radius:4px;font-weight:700}
+.sys-slot.hit{border-style:solid;border-color:#86efac;background:#f0fdf4;color:#15803d;font-weight:600}
+.sys-slot.peek{border-style:solid;border-color:#93c5fd;background:#eff6ff;color:#1d4ed8}
+.sys-slot.miss{border-style:solid;border-color:#fca5a5;background:#fef2f2;color:#b91c1c;font-weight:600}
+.sys-inrow{display:flex;gap:8px;margin-top:8px}
+.sys-inrow input{flex:1;height:40px;border:1px solid #cbd5e7;border-radius:10px;padding:0 12px;font-size:14px;outline:none}
+.sys-inrow input:focus{border-color:#3665f3}
+.sys-gate-hdr{padding:10px 12px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;margin-bottom:10px;font-size:12.5px;color:#9a3412}
+.sys-gate-hdr p{margin:4px 0 0;line-height:1.5}
+.sys-flagbar{margin:0 0 10px;padding:8px 12px;background:#fff4ed;border:1px solid #fdba74;border-radius:10px;font-size:12.5px;color:#9a3412;line-height:1.5}
+.sys-coord{margin:10px 0;padding:9px 11px;background:#f5f8ff;border:1px solid #dce6ff;border-radius:10px}
+.sys-ct{font-size:12px;font-weight:700;color:#2c4170;margin-bottom:6px}
+.sys-copts{display:flex;flex-wrap:wrap;gap:6px}
+.sys-copts button{border:1px solid #d4dff5;background:#fff;color:#33415c;border-radius:8px;padding:5px 10px;font-size:12px;cursor:pointer}
+.sys-copts button.ok{background:#16a34a;border-color:#16a34a;color:#fff}
+.sys-copts button.bad{background:#fee2e2;border-color:#f87171;color:#b91c1c}
+.sys-skel-btn{display:inline-block;margin:8px 0 4px;border:1px solid #d5e0f7;background:#f5f8ff;color:#3665f3;border-radius:16px;padding:4px 11px;font-size:12px;font-weight:600;cursor:pointer}
+#ans.sys-mask{color:transparent !important;text-shadow:0 0 7px rgba(40,55,85,.35);user-select:none}
+#ans.sys-mask mark.mx-term{color:#c81e1e !important;text-shadow:none !important;background:#ffe4e4}
+#ans.sys-mask .mx-legend,#ans.sys-mask .mx-eg{display:none}
+.sys-linkbox{margin-top:12px;padding:11px 12px;background:#f8faff;border:1px solid #e1e9f8;border-radius:12px;font-size:12.5px}
+.sys-lh{display:flex;justify-content:space-between;align-items:center;gap:8px;color:#4a5875;font-weight:600;margin-bottom:8px;flex-wrap:wrap}
+.sys-twin{padding:8px 10px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;color:#78350f;line-height:1.6;margin-bottom:8px}
+.sys-rels{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;color:#5a6a86}
+.sys-chip{border:1px solid #d5e1f7;background:#fff;color:#2b4c9b;border-radius:16px;padding:4px 10px;font-size:12px;cursor:pointer}
+.sys-chip.warn{border-color:#fdba74;background:#fff;color:#9a3412}.sys-chip.warn i{font-style:normal;color:#c26d35;font-size:11px}
+.sys-jump{border:0;background:#fef3c7;color:#92400e;border-radius:6px;padding:2px 7px;font-size:11.5px;font-weight:700;cursor:pointer;margin-left:4px}
+.sys-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.sys-aihot{border:0;background:linear-gradient(135deg,#3665f3,#5b46f6);color:#fff;border-radius:9px;padding:7px 13px;font-size:12.5px;font-weight:700;cursor:pointer}
+.sys-mini{border:1px solid #d5e0f4;background:#fff;color:#3b4d70;border-radius:8px;padding:5px 10px;font-size:12px;cursor:pointer}
+.sys-hotbar{position:fixed;left:50%;bottom:74px;transform:translateX(-50%);z-index:9600;display:flex;align-items:center;gap:8px;padding:9px 14px;background:#1e293b;color:#fff;border-radius:14px;box-shadow:0 12px 32px rgba(15,23,42,.35);font-size:12.5px;max-width:92vw}
+.sys-hotbar .go{border:0;background:#3b82f6;color:#fff;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.sys-hotbar .x{border:0;background:transparent;color:#94a3b8;font-size:16px;cursor:pointer}
+.sys-topic{padding:8px 11px;background:#eff6ff;border-radius:8px;font-size:12.5px;color:#1e40af;margin-bottom:10px}
+.sys-case{padding:12px 14px;background:#fff;border:1px solid #dfe6f3;border-radius:12px;margin-bottom:10px}
+.sys-case h4{margin:0 0 6px;font-size:14.5px;color:#1e293b}
+.sys-mat{margin:0;font-size:13px;line-height:1.75;color:#334155}
+.sys-qs{margin-top:8px;padding-top:8px;border-top:1px dashed #e2e8f0;font-size:13px;line-height:1.7;color:#0f172a}
+.sys-tpl{font-size:11.5px;color:#64748b;margin-bottom:6px}
+.sys-domlist{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.sys-domtab{border:1px solid #dfe6f3;background:#fff;color:#475569;border-radius:16px;padding:5px 10px;font-size:11.5px;cursor:pointer}
+.sys-domtab.on{background:#3665f3;border-color:#3665f3;color:#fff}
+.sys-domtab.pass{border-color:#86efac;background:#f0fdf4;color:#15803d}
+.sys-domtab.on.pass{background:#16a34a;border-color:#16a34a;color:#fff}
+.sys-slots4{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:10px}
+.sys-s4col{padding:9px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-size:12px}
+.sys-s4col b{display:block;color:#1e293b;margin-bottom:6px;font-size:12.5px}
+.sys-s4col em{color:#94a3b8;font-style:normal}
+.sys-dck{display:flex;align-items:center;gap:6px;margin:4px 0;color:#334155;cursor:pointer}
+.sys-hotgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.sys-hotcard{padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#fff;cursor:pointer;transition:.15s}
+.sys-hotcard:hover{border-color:#3665f3;background:#f8faff}
+`;
+document.head.appendChild(st);
+
+X.GRAPH = GRAPH;
+X.DOMINOES = DOMINOES;
+
+setTimeout(addSysEntry, 200);
+setTimeout(addSysEntry, 900);
+setTimeout(checkDailyGate, 1400);
+
+console.log('[434] 整书贯通与强制记忆引擎已加载：4级大纲 + 错题连坐 + 多米诺推演 + AI实时时政');
+})();
+
+</script>
+</body>
+</html>
